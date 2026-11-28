@@ -2742,7 +2742,13 @@ class ExhaustiveAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimize
 
             // use generated measurements from a generator that used the optimal threshold factor
             accelerometerCalibrator.setMeasurements(accelerometerGeneratorMeasurements);
+            // quality scores left by the optimizer belong to the last evaluated threshold factor, not the optimal one
+            accelerometerCalibrator.setQualityScores(accelerometerGeneratorMeasurements.stream()
+                    .mapToDouble(optimizer.getAccelerometerQualityScoreMapper()::map).toArray());
             gyroscopeCalibrator.setSequences(gyroscopeGeneratorMeasurements);
+            // quality scores left by the optimizer belong to the last evaluated threshold factor, not the optimal one
+            gyroscopeCalibrator.setQualityScores(gyroscopeGeneratorMeasurements.stream()
+                    .mapToDouble(optimizer.getGyroscopeQualityScoreMapper()::map).toArray());
 
             // calibrate
             try {
