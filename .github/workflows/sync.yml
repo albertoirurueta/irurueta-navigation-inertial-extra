@@ -48,15 +48,28 @@ jobs:
 
       - name: Skip if this release was already synced
         id: guard
+        env:
+          SYNC_BRANCH: ${{ steps.versions.outputs.sync_branch }}
         run: |
           set -euo pipefail
           git fetch origin develop main
           if git merge-base --is-ancestor origin/main origin/develop; then
             echo "::notice::main is already merged into develop; nothing to sync."
             echo "exists=true" >> "$GITHUB_OUTPUT"
-          elif git ls-remote --exit-code --heads origin "${{ steps.versions.outputs.sync_branch }}" >/dev/null 2>&1; then
-            echo "::notice::${{ steps.versions.outputs.sync_branch }} already exists on origin; skipping."
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif git ls-remote --exit-code --heads origin "$SYNC_BRANCH" >/dev/null 2>&1; then
+            # A branch with this name may be a leftover of an earlier sync that was already
+            # merged into develop (older sync branches were named after the next snapshot, so
+            # e.g. sync_1.9.0 was created when 1.8.x was released). Such a stale branch must not
+            # block this release: pushing the new sync branch simply fast-forwards it. Only skip
+            # when the existing branch carries commits that are not in develop yet.
+            git fetch origin "$SYNC_BRANCH"
+            if git merge-base --is-ancestor FETCH_HEAD origin/develop; then
+              echo "::notice::$SYNC_BRANCH exists on origin but is already merged into develop (stale); reusing it."
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "::notice::$SYNC_BRANCH already exists on origin with unmerged commits; skipping."
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
