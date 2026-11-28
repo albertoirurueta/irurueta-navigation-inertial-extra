@@ -32,9 +32,6 @@ import com.irurueta.navigation.inertial.calibration.magnetometer.OrderedStandard
 import com.irurueta.navigation.inertial.calibration.magnetometer.QualityScoredMagnetometerCalibrator;
 import com.irurueta.navigation.inertial.calibration.magnetometer.UnknownHardIronMagnetometerCalibrator;
 import com.irurueta.navigation.inertial.calibration.magnetometer.UnorderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator;
-import com.irurueta.units.Acceleration;
-import com.irurueta.units.AccelerationUnit;
-import com.irurueta.units.Time;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -60,40 +57,9 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
         AccelerometerNoiseRootPsdSource {
 
     /**
-     * Default minimum threshold factor.
-     * Like imu_tk {@code th_mult} sweep, it is expressed in terms of the variance norm statistic of
-     * {@link TriadStaticIntervalDetector} (1.12.1). Values for earlier versions (standard deviation norm
-     * statistic) correspond roughly to {@code k^2}.
-     */
-    public static final double DEFAULT_MIN_THRESHOLD_FACTOR = 2.0;
-
-    /**
-     * Default maximum threshold factor.
-     * Like imu_tk {@code th_mult} sweep, it is expressed in terms of the variance norm statistic of
-     * {@link TriadStaticIntervalDetector} (1.12.1). Values for earlier versions (standard deviation norm
-     * statistic) correspond roughly to {@code k^2}.
-     */
-    public static final double DEFAULT_MAX_THRESHOLD_FACTOR = 10.0;
-
-    /**
-     * Minimum threshold factor.
-     */
-    protected double minThresholdFactor = DEFAULT_MIN_THRESHOLD_FACTOR;
-
-    /**
-     * Maximum threshold factor.
-     */
-    protected double maxThresholdFactor = DEFAULT_MAX_THRESHOLD_FACTOR;
-
-    /**
      * Magnetometer calibrator.
      */
     private MagnetometerNonLinearCalibrator calibrator;
-
-    /**
-     * A measurement generator for magnetometer calibrators.
-     */
-    private MagnetometerMeasurementsGenerator generator;
 
     /**
      * Generated measurements to be used for magnetometer calibration.
@@ -106,30 +72,6 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
      */
     private QualityScoreMapper<StandardDeviationBodyMagneticFluxDensity> qualityScoreMapper =
             new DefaultMagnetometerQualityScoreMapper();
-
-    /**
-     * Accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found expressed in
-     * (m/s^2)^2.
-     * This is the variance-based noise level of the accelerometer measurements
-     * during the initialization phase (the norm of the per-axis variances).
-     */
-    private double baseNoiseLevel;
-
-    /**
-     * Accelerometer base noise level root PSD (Power Spectral Density) expressed
-     * in (m * s^-1.5) of the best solution that has been found.
-     * This is computed from the standard deviation norm of the initialization
-     * period, not from the variance-based base noise level.
-     */
-    private double baseNoiseLevelRootPsd;
-
-    /**
-     * Threshold to determine static/dynamic period changes expressed in
-     * (m/s^2)^2 for the best calibration solution that has been found.
-     * The threshold is variance-based (base noise level times threshold factor).
-     */
-    private double threshold;
 
     /**
      * Estimated covariance matrix for estimated parameters.
@@ -298,48 +240,6 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
     }
 
     /**
-     * Gets the minimum threshold factor.
-     *
-     * @return minimum threshold factor.
-     */
-    public double getMinThresholdFactor() {
-        return minThresholdFactor;
-    }
-
-    /**
-     * Gets the maximum threshold factor.
-     *
-     * @return maximum threshold factor.
-     */
-    public double getMaxThresholdFactor() {
-        return maxThresholdFactor;
-    }
-
-    /**
-     * Sets a range of threshold factor values to get an optimized
-     * threshold factor value.
-     *
-     * @param minThresholdFactor minimum threshold.
-     * @param maxThresholdFactor maximum threshold.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if either minimum or maximum values are
-     *                                  negative, or if the minimum value is larger
-     *                                  than the maximum one.
-     */
-    public void setThresholdFactorRange(final double minThresholdFactor, final double maxThresholdFactor)
-            throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-        if (minThresholdFactor < 0.0 || maxThresholdFactor < 0.0 || minThresholdFactor >= maxThresholdFactor) {
-            throw new IllegalArgumentException();
-        }
-
-        this.minThresholdFactor = minThresholdFactor;
-        this.maxThresholdFactor = maxThresholdFactor;
-    }
-
-    /**
      * Indicates whether this optimizer is ready to start optimization.
      *
      * @return true if this optimizer is ready, false otherwise.
@@ -350,392 +250,6 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
     }
 
     /**
-     * Gets the time interval between input measurements provided to the
-     * {@link #getDataSource()} expressed in seconds (s).
-     *
-     * @return time interval between input measurements.
-     */
-    public double getTimeInterval() {
-        return generator.getTimeInterval();
-    }
-
-    /**
-     * Sets time interval between input measurements provided to the
-     * {@link #getDataSource()} expressed in seconds (s).
-     *
-     * @param timeInterval time interval between input measurements.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is negative.
-     */
-    public void setTimeInterval(final double timeInterval) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setTimeInterval(timeInterval);
-    }
-
-    /**
-     * Gets the time interval between input measurements provided to the
-     * {@link #getDataSource()}.
-     *
-     * @return time interval between input measurements.
-     */
-    public Time getTimeIntervalAsTime() {
-        return generator.getTimeIntervalAsTime();
-    }
-
-    /**
-     * Gets the time interval between input measurements provided to the
-     * {@link #getDataSource()}.
-     *
-     * @param result instance where the time interval will be stored.
-     */
-    public void getTimeIntervalAsTime(final Time result) {
-        generator.getTimeIntervalAsTime(result);
-    }
-
-    /**
-     * Sets time interval between input measurements provided to the
-     * {@link #getDataSource()}.
-     *
-     * @param timeInterval time interval between input measurements.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is negative.
-     */
-    public void setTimeInterval(final Time timeInterval) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setTimeInterval(timeInterval);
-    }
-
-    /**
-     * Gets minimum number of input measurements provided to the
-     * {@link #getDataSource()} required in a static interval to be taken
-     * into account.
-     * Smaller static intervals will be discarded.
-     *
-     * @return a minimum number of input measurements required in a static interval
-     * to be taken into account.
-     */
-    public int getMinStaticSamples() {
-        return generator.getMinStaticSamples();
-    }
-
-    /**
-     * Sets minimum number of input measurements provided to the
-     * {@link #getDataSource()} required in a static interval to be taken
-     * into account.
-     * Smaller static intervals will be discarded.
-     *
-     * @param minStaticSamples a minimum number of input measurements required in
-     *                         a static interval to be taken into account.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is less than 2.
-     */
-    public void setMinStaticSamples(final int minStaticSamples)
-            throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setMinStaticSamples(minStaticSamples);
-    }
-
-    /**
-     * Gets maximum number of input measurements provided to the
-     * {@link #getDataSource()} allowed in dynamic intervals.
-     *
-     * @return maximum number of input measurements allowed in dynamic intervals.
-     */
-    public int getMaxDynamicSamples() {
-        return generator.getMaxDynamicSamples();
-    }
-
-    /**
-     * Sets maximum number of input measurements provided to the
-     * {@link #getDataSource()} allowed in dynamic intervals.
-     *
-     * @param maxDynamicSamples maximum number of input measurements allowed in
-     *                          dynamic intervals.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is less than 2.
-     */
-    public void setMaxDynamicSamples(final int maxDynamicSamples) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setMaxDynamicSamples(maxDynamicSamples);
-    }
-
-    /**
-     * Gets length of number of input measurements provided to the
-     * {@link #getDataSource()} to keep within the window being processed
-     * to determine instantaneous accelerometer noise level.
-     *
-     * @return length of input measurements to keep within the window.
-     */
-    public int getWindowSize() {
-        return generator.getWindowSize();
-    }
-
-    /**
-     * Sets length of number of input measurements provided to the
-     * {@link #getDataSource()} to keep within the window being processed
-     * to determine instantaneous noise level.
-     * Window size must always be larger than the allowed minimum value, which is 2
-     * and must have an odd value.
-     *
-     * @param windowSize length of number of samples to keep within the window.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is not valid.
-     */
-    public void setWindowSize(final int windowSize) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setWindowSize(windowSize);
-    }
-
-    /**
-     * Gets number of input measurements provided to the
-     * {@link #getDataSource()} to be processed initially while keeping the sensor
-     * static to find the base noise level when the device is static.
-     *
-     * @return number of samples to be processed initially.
-     */
-    public int getInitialStaticSamples() {
-        return generator.getInitialStaticSamples();
-    }
-
-    /**
-     * Sets number of input parameters provided to the {@link #getDataSource()}
-     * to be processed initially while keeping the sensor static to
-     * find the base noise level when the device is static.
-     *
-     * @param initialStaticSamples number of samples ot be processed initially.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is less than
-     *                                  {@link TriadStaticIntervalDetector#MINIMUM_INITIAL_STATIC_SAMPLES}.
-     */
-    public void setInitialStaticSamples(final int initialStaticSamples) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setInitialStaticSamples(initialStaticSamples);
-    }
-
-    /**
-     * Gets factor to determine that a sudden movement has occurred during
-     * initialization if instantaneous noise level exceeds accumulated noise
-     * level by this factor amount.
-     * This factor is unit-less.
-     *
-     * @return factor to determine that a sudden movement has occurred.
-     */
-    public double getInstantaneousNoiseLevelFactor() {
-        return generator.getInstantaneousNoiseLevelFactor();
-    }
-
-    /**
-     * Sets factor to determine that a sudden movement has occurred during
-     * initialization if instantaneous noise level exceeds accumulated noise
-     * level by this factor amount.
-     * This factor is unit-less.
-     *
-     * @param instantaneousNoiseLevelFactor factor to determine that a sudden
-     *                                      movement has occurred during
-     *                                      initialization.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is zero or negative.
-     */
-    public void setInstantaneousNoiseLevelFactor(final double instantaneousNoiseLevelFactor) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setInstantaneousNoiseLevelFactor(instantaneousNoiseLevelFactor);
-    }
-
-    /**
-     * Gets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     * This threshold is expressed in meters per squared second (m/s^2).
-     *
-     * @return overall absolute threshold to determine whether there has been
-     * excessive motion.
-     */
-    public double getBaseNoiseLevelAbsoluteThreshold() {
-        return generator.getBaseNoiseLevelAbsoluteThreshold();
-    }
-
-    /**
-     * Sets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     * This threshold is expressed in meters per squared second (m/s^2).
-     *
-     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
-     *                                        determine whether there has been
-     *                                        excessive motion.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is zero or negative.
-     */
-    public void setBaseNoiseLevelAbsoluteThreshold(final double baseNoiseLevelAbsoluteThreshold)
-            throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);
-    }
-
-    /**
-     * Gets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     *
-     * @return overall absolute threshold to determine whether there has been
-     * excessive motion.
-     */
-    public Acceleration getBaseNoiseLevelAbsoluteThresholdAsMeasurement() {
-        return generator.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-    }
-
-    /**
-     * Gets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     *
-     * @param result instance where the result will be stored.
-     */
-    public void getBaseNoiseLevelAbsoluteThresholdAsMeasurement(final Acceleration result) {
-        generator.getBaseNoiseLevelAbsoluteThresholdAsMeasurement(result);
-    }
-
-    /**
-     * Sets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     *
-     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
-     *                                        determine whether there has been
-     *                                        excessive motion.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is zero or negative.
-     */
-    public void setBaseNoiseLevelAbsoluteThreshold(final Acceleration baseNoiseLevelAbsoluteThreshold)
-            throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);
-    }
-
-    /**
-     * Gets accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found expressed in
-     * (m/s^2)^2.
-     * This is the variance-based noise level of the accelerometer measurements
-     * during the initialization phase (the norm of the per-axis variances).
-     *
-     * @return accelerometer base noise level of the best solution that has been
-     * found.
-     */
-    public double getAccelerometerBaseNoiseLevel() {
-        return baseNoiseLevel;
-    }
-
-    /**
-     * Gets accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found.
-     * The returned measurement is the square root of the variance-based base
-     * noise level, so that it is expressed in acceleration units.
-     *
-     * @return accelerometer base noise level of the best solution that has been
-     * found.
-     */
-    public Acceleration getAccelerometerBaseNoiseLevelAsMeasurement() {
-        return createMeasurement(Math.sqrt(baseNoiseLevel), getDefaultUnit());
-    }
-
-    /**
-     * Gets accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found.
-     * The returned measurement is the square root of the variance-based base
-     * noise level, so that it is expressed in acceleration units.
-     *
-     * @param result instance where the result will be stored.
-     */
-    public void getAccelerometerBaseNoiseLevelAsMeasurement(final Acceleration result) {
-        result.setValue(Math.sqrt(baseNoiseLevel));
-        result.setUnit(getDefaultUnit());
-    }
-
-    /**
-     * Gets accelerometer base noise level PSD (Power Spectral Density)
-     * expressed in (m^2 * s^-3) of the best solution that has been found.
-     *
-     * @return accelerometer base noise level PSD of the best solution that has
-     * been found.
-     */
-    public double getAccelerometerBaseNoiseLevelPsd() {
-        return baseNoiseLevelRootPsd * baseNoiseLevelRootPsd;
-    }
-
-    /**
-     * Gets accelerometer base noise level root PSD (Power Spectral Density)
-     * expressed in (m * s^-1.5) of the best solution that has been found.
-     *
-     * @return accelerometer base noise level root PSD of the best solution that has
-     * been found.
-     */
-    @Override
-    public double getAccelerometerBaseNoiseLevelRootPsd() {
-        return baseNoiseLevelRootPsd;
-    }
-
-    /**
-     * Gets the threshold to determine static/dynamic period changes expressed in
-     * (m/s^2)^2 for the best calibration solution that has been found.
-     * The threshold is variance-based (base noise level times threshold factor).
-     *
-     * @return threshold to determine static/dynamic period changes for the best
-     * solution.
-     */
-    public double getThreshold() {
-        return threshold;
-    }
-
-    /**
-     * Gets the threshold to determine static/dynamic period changes for the best
-     * calibration solution that has been found.
-     * The returned measurement is the square root of the variance-based
-     * threshold, so that it is expressed in acceleration units.
-     *
-     * @return threshold to determine static/dynamic period changes for the best
-     * solution.
-     */
-    public Acceleration getThresholdAsMeasurement() {
-        return createMeasurement(Math.sqrt(threshold), getDefaultUnit());
-    }
-
-    /**
-     * Get the threshold to determine static/dynamic period changes for the best
-     * calibration solution that has been found.
-     * The returned measurement is the square root of the variance-based
-     * threshold, so that it is expressed in acceleration units.
-     *
-     * @param result instance where the result will be stored.
-     */
-    public void getThresholdAsMeasurement(final Acceleration result) {
-        result.setValue(Math.sqrt(threshold));
-        result.setUnit(getDefaultUnit());
-    }
-
-    /**
      * Gets the array containing x,y,z components of estimated magnetometer
      * hard-iron biases expressed in Teslas (T).
      *
@@ -743,7 +257,7 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
      * hard-iron biases.
      */
     public double[] getEstimatedHardIron() {
-        return estimatedHardIron;
+        return estimatedHardIron != null ? estimatedHardIron.clone() : null;
     }
 
     /**
@@ -790,7 +304,7 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
      * or null if not available.
      */
     public Matrix getEstimatedMm() {
-        return estimatedMm;
+        return estimatedMm != null ? new Matrix(estimatedMm) : null;
     }
 
     /**
@@ -805,6 +319,7 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
      * @throws NotReadyException                                 if the calibrator is not ready.
      * @throws IntervalDetectorThresholdFactorOptimizerException interval detection failed.
      */
+    @Override
     protected double evaluateForThresholdFactor(final double thresholdFactor) throws LockedException,
             CalibrationException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException {
         if (measurements == null) {
@@ -813,20 +328,7 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
             measurements.clear();
         }
 
-        generator.reset();
-        generator.setThresholdFactor(thresholdFactor);
-
-        var count = dataSource.count();
-        var failed = false;
-        for (var i = 0; i < count; i++) {
-            final var bodyKinematics = dataSource.getAt(i);
-            if (!generator.process(bodyKinematics)) {
-                failed = true;
-                break;
-            }
-        }
-
-        if (failed || generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+        if (!generateMeasurements(thresholdFactor)) {
             // interval detection failed
             return Double.MAX_VALUE;
         }
@@ -885,69 +387,67 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
     private void initialize() {
         final var generatorListener = new MagnetometerMeasurementsGeneratorListener() {
             @Override
-            public void onInitializationStarted(final MagnetometerMeasurementsGenerator generator) {
+            public void onInitializationStarted(final MagnetometerMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
             public void onInitializationCompleted(
-                    final MagnetometerMeasurementsGenerator generator, final double baseNoiseLevel) {
+                    final MagnetometerMeasurementsGenerator measurementsGenerator, final double noiseLevel) {
                 // not needed
             }
 
             @Override
             public void onError(
-                    final MagnetometerMeasurementsGenerator generator,
+                    final MagnetometerMeasurementsGenerator measurementsGenerator,
                     final TriadStaticIntervalDetector.ErrorReason reason) {
                 // not needed
             }
 
             @Override
-            public void onStaticIntervalDetected(final MagnetometerMeasurementsGenerator generator) {
+            public void onStaticIntervalDetected(final MagnetometerMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
-            public void onDynamicIntervalDetected(final MagnetometerMeasurementsGenerator generator) {
+            public void onDynamicIntervalDetected(final MagnetometerMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
-            public void onStaticIntervalSkipped(final MagnetometerMeasurementsGenerator generator) {
+            public void onStaticIntervalSkipped(final MagnetometerMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
-            public void onDynamicIntervalSkipped(final MagnetometerMeasurementsGenerator generator) {
+            public void onDynamicIntervalSkipped(final MagnetometerMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
             public void onGeneratedMeasurement(
-                    final MagnetometerMeasurementsGenerator generator,
+                    final MagnetometerMeasurementsGenerator measurementsGenerator,
                     final StandardDeviationBodyMagneticFluxDensity measurement) {
                 measurements.add(measurement);
             }
 
             @Override
-            public void onReset(final MagnetometerMeasurementsGenerator generator) {
+            public void onReset(final MagnetometerMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
         };
 
-        generator = new MagnetometerMeasurementsGenerator(generatorListener);
+        setMeasurementsGeneratorAdapter(
+                new DefaultMeasurementsGeneratorAdapter<>(new MagnetometerMeasurementsGenerator(generatorListener)));
     }
 
     /**
      * Resets any result kept by a previous optimization, so that a failed
      * optimization never exposes stale values.
      */
+    @Override
     protected void resetResults() {
-        optimalThresholdFactor = 0.0;
-        minMse = Double.MAX_VALUE;
-        baseNoiseLevel = 0.0;
-        baseNoiseLevelRootPsd = 0.0;
-        threshold = 0.0;
+        super.resetResults();
         estimatedCovariance = null;
         estimatedMm = null;
         estimatedHardIron = null;
@@ -960,12 +460,7 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
      * @param thresholdFactor threshold factor to be kept.
      */
     private void keepBestResult(final double mse, final double thresholdFactor) {
-        minMse = mse;
-        optimalThresholdFactor = thresholdFactor;
-
-        baseNoiseLevel = generator.getAccelerometerBaseNoiseLevel();
-        baseNoiseLevelRootPsd = generator.getAccelerometerBaseNoiseLevelRootPsd();
-        threshold = generator.getThreshold();
+        keepBestThresholdFactor(mse, thresholdFactor);
 
         if (estimatedCovariance == null) {
             estimatedCovariance = new Matrix(calibrator.getEstimatedCovariance());
@@ -984,24 +479,4 @@ public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer exten
         }
     }
 
-    /**
-     * Creates an acceleration instance using the provided value and unit.
-     *
-     * @param value value of measurement.
-     * @param unit  unit of value.
-     * @return created acceleration.
-     */
-    private Acceleration createMeasurement(final double value, final AccelerationUnit unit) {
-        return new Acceleration(value, unit);
-    }
-
-    /**
-     * Gets the default unit for acceleration, which is meters per
-     * squared second (m/s^2).
-     *
-     * @return default unit for acceleration.
-     */
-    private AccelerationUnit getDefaultUnit() {
-        return AccelerationUnit.METERS_PER_SQUARED_SECOND;
-    }
 }

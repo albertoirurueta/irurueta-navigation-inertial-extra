@@ -27,7 +27,7 @@ public interface RandomWalkEstimatorListener {
      *
      * @param estimator estimator that raised the event.
      */
-    void onStart(final RandomWalkEstimator estimator);
+    void onStart(RandomWalkEstimator estimator);
 
     /**
      * Called when a measured body kinematics sample is added containing new
@@ -37,14 +37,14 @@ public interface RandomWalkEstimatorListener {
      * @param measuredKinematics measured kinematics being added.
      * @param fixedKinematics fixed kinematics taking into account calibration data.
      */
-    void onBodyKinematicsAdded(final RandomWalkEstimator estimator,
-                               final BodyKinematics measuredKinematics,
-                               final BodyKinematics fixedKinematics);
+    void onBodyKinematicsAdded(RandomWalkEstimator estimator,
+                               BodyKinematics measuredKinematics,
+                               BodyKinematics fixedKinematics);
 
     /**
      * Called when estimation is reset.
      *
      * @param estimator estimator that raised the event.
      */
-    void onReset(final RandomWalkEstimator estimator);
+    void onReset(RandomWalkEstimator estimator);
 }

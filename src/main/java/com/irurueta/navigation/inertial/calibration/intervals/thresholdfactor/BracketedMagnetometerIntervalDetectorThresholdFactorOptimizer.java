@@ -16,19 +16,13 @@
 package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
 
 import com.irurueta.navigation.LockedException;
-import com.irurueta.navigation.NavigationException;
 import com.irurueta.navigation.NotReadyException;
-import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.navigation.inertial.BodyKinematicsAndMagneticFluxDensity;
 import com.irurueta.navigation.inertial.calibration.StandardDeviationBodyMagneticFluxDensity;
 import com.irurueta.navigation.inertial.calibration.magnetometer.MagnetometerCalibratorMeasurementType;
 import com.irurueta.navigation.inertial.calibration.magnetometer.MagnetometerNonLinearCalibrator;
-import com.irurueta.numerical.EvaluationException;
-import com.irurueta.numerical.InvalidBracketRangeException;
-import com.irurueta.numerical.NumericalException;
-import com.irurueta.numerical.SingleDimensionFunctionEvaluatorListener;
 import com.irurueta.numerical.optimization.BracketedSingleOptimizer;
 import com.irurueta.numerical.optimization.BrentSingleOptimizer;
-import com.irurueta.numerical.optimization.OnIterationCompletedListener;
 
 /**
  * Optimizes the threshold factor for interval detection of magnetometer data based
@@ -56,39 +50,20 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
         MagnetometerIntervalDetectorThresholdFactorOptimizer {
 
     /**
-     * Large finite value returned as the objective function value for threshold factors that
-     * are not valid (detection or calibration failed). A finite value is used instead of
-     * {@link Double#MAX_VALUE} to avoid numerical overflow within the bracketed optimizer.
+     * Search of the threshold factor value that minimizes the Mean Square Error (MSE)
+     * for calibration parameters by using a bracketed single optimizer.
      */
-    private static final double INVALID_MSE_PENALTY = 1e30;
-
-    /**
-     * A bracketed single optimizer to find the threshold factor value that
-     * minimizes the Mean Square Error (MSE) for calibration parameters.
-     */
-    private BracketedSingleOptimizer mseOptimizer;
-
-    /**
-     * Listener for optimizer.
-     */
-    private SingleDimensionFunctionEvaluatorListener optimizerListener;
-
-    /**
-     * Iteration listener for {@link BracketedSingleOptimizer}.
-     */
-    private OnIterationCompletedListener iterationCompletedListener;
+    private final BracketedThresholdFactorSearch<
+            BodyKinematicsAndMagneticFluxDensity,
+            MagnetometerIntervalDetectorThresholdFactorOptimizerDataSource> search =
+            new BracketedThresholdFactorSearch<>(this);
 
     /**
      * Constructor.
      */
     public BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer() {
         super();
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -99,12 +74,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
     public BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer(
             final MagnetometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource) {
         super(dataSource);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -118,12 +88,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
     public BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer(
             final MagnetometerNonLinearCalibrator calibrator) {
         super(calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -139,12 +104,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
             final MagnetometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
             final MagnetometerNonLinearCalibrator calibrator) {
         super(dataSource, calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -154,12 +114,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
      *                     minimizes MSE for calibration parameters.
      */
     public BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer(final BracketedSingleOptimizer mseOptimizer) {
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -173,12 +128,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
             final MagnetometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
             final BracketedSingleOptimizer mseOptimizer) {
         super(dataSource);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -195,12 +145,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
             final MagnetometerNonLinearCalibrator calibrator,
             final BracketedSingleOptimizer mseOptimizer) {
         super(calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -219,12 +164,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
             final MagnetometerNonLinearCalibrator calibrator,
             final BracketedSingleOptimizer mseOptimizer) {
         super(dataSource, calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -235,7 +175,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
      * MSE for calibration parameters.
      */
     public BracketedSingleOptimizer getMseOptimizer() {
-        return mseOptimizer;
+        return search.getMseOptimizer();
     }
 
     /**
@@ -247,22 +187,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
      * @throws LockedException if optimizer is already running.
      */
     public void setMseOptimizer(final BracketedSingleOptimizer optimizer) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        try {
-            if (optimizer != null) {
-                optimizer.setListener(optimizerListener);
-                optimizer.setOnIterationCompletedListener(iterationCompletedListener);
-            }
-            mseOptimizer = optimizer;
-            if (optimizer != null) {
-                updateBracket();
-            }
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        }
+        search.setMseOptimizer(optimizer);
     }
 
     /**
@@ -272,7 +197,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
      */
     @Override
     public boolean isReady() {
-        return super.isReady() && mseOptimizer != null;
+        return super.isReady() && search.isReady();
     }
 
     /**
@@ -291,88 +216,7 @@ public class BracketedMagnetometerIntervalDetectorThresholdFactorOptimizer exten
     @Override
     public double optimize() throws NotReadyException, LockedException,
             IntervalDetectorThresholdFactorOptimizerException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        try {
-            running = true;
-
-            initProgress();
-
-            if (listener != null) {
-                listener.onOptimizeStart(this);
-            }
-
-            resetResults();
-            updateBracket();
-            mseOptimizer.minimize();
-
-            if (minMse >= INVALID_MSE_PENALTY) {
-                // no threshold factor produced a valid calibration result
-                throw new IntervalDetectorThresholdFactorOptimizerException();
-            }
-
-            if (listener != null) {
-                // the bracketed optimizer can converge in so few iterations that no progress change is
-                // ever notified, so completion is always notified
-                notifyProgressCompleted();
-                listener.onOptimizeEnd(this);
-            }
-
-            return optimalThresholdFactor;
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final NumericalException e) {
-            throw new IntervalDetectorThresholdFactorOptimizerException(e);
-        } finally {
-            running = false;
-        }
+        return search.optimize();
     }
 
-    /**
-     * Updates the bracket of the MSE optimizer so that it spans the current threshold factor
-     * range, using the centre of the range as intermediate point.
-     *
-     * @throws com.irurueta.numerical.LockedException if the MSE optimizer is locked.
-     */
-    private void updateBracket() throws com.irurueta.numerical.LockedException {
-        final var centre = 0.5 * (minThresholdFactor + maxThresholdFactor);
-        try {
-            mseOptimizer.setBracket(minThresholdFactor, centre, maxThresholdFactor);
-        } catch (final InvalidBracketRangeException ignore) {
-            // never happens because the threshold factor range is validated when set
-        }
-    }
-
-    /**
-     * Initializes optimizer listener.
-     */
-    private void initializeOptimizerListeners() {
-        optimizerListener = point -> {
-            try {
-                final var mse = evaluateForThresholdFactor(point);
-                // invalid evaluations (MAX_VALUE) and non-finite values are mapped to a finite penalty
-                return Double.isFinite(mse) && mse < INVALID_MSE_PENALTY ? mse : INVALID_MSE_PENALTY;
-            } catch (final CalibrationException | IntervalDetectorThresholdFactorOptimizerException ignore) {
-                // detection or calibration failed for this threshold factor, so it is not valid
-                return INVALID_MSE_PENALTY;
-            } catch (final NavigationException e) {
-                throw new EvaluationException(e);
-            }
-        };
-
-        iterationCompletedListener = (optimizer, iteration, maxIterations) -> {
-            if (maxIterations == null) {
-                return;
-            }
-
-            progress = (float) iteration / (float) maxIterations;
-            checkAndNotifyProgress();
-        };
-    }
 }

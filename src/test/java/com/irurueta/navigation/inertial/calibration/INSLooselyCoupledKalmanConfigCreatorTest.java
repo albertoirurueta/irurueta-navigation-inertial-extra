@@ -206,7 +206,7 @@ class INSLooselyCoupledKalmanConfigCreatorTest {
 
         // set a new value
         final var generator = new AccelerometerAndGyroscopeMeasurementsGenerator();
-        creator.sstGyroscopeNoiseRootPsdSource(generator);
+        creator.setGyroscopeNoiseRootPsdSource(generator);
 
         // check
         assertSame(generator, creator.getGyroscopeNoiseRootPsdSource());

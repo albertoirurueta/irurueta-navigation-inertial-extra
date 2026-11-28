@@ -176,11 +176,10 @@ public class INSLooselyCoupledKalmanConfigCreator {
     /**
      * Sets source of estimated gyroscope noise root PSD.
      *
-     * @param gyroscopeNoiseRootPsdSource source of estimated gyroscope noise
-     *                                    root PSD.
+     * @param source source of estimated gyroscope noise root PSD.
      */
-    public void sstGyroscopeNoiseRootPsdSource(final GyroscopeNoiseRootPsdSource gyroscopeNoiseRootPsdSource) {
-        this.gyroscopeNoiseRootPsdSource = gyroscopeNoiseRootPsdSource;
+    public void setGyroscopeNoiseRootPsdSource(final GyroscopeNoiseRootPsdSource source) {
+        this.gyroscopeNoiseRootPsdSource = source;
     }
 
     /**

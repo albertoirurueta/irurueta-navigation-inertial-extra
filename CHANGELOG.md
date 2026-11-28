@@ -29,6 +29,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   objective (the exhaustive optimizers are recommended).
 - Behaviour changes in `RandomWalkEstimator` and `KalmanDriftEstimator`: the number of drift periods, the reported
   variance values (now population variances) and the Kalman drift values differ from previous releases.
+- Getters of estimated calibration results in the threshold factor optimizers (`getEstimatedBiases()`,
+  `getEstimatedMa()`, `getEstimatedGg()`, `getEstimatedMg()`, `getEstimatedMm()`, `getEstimatedHardIron()` and their
+  accelerometer/gyroscope/magnetometer prefixed variants) and `RandomWalkEstimator.getFixedKinematics()` now return
+  copies instead of internal instances.
+- Checkstyle, PMD (including CPD) and SpotBugs now use the project configuration (`checkstyle.xml`,
+  `pmd-ruleset.xml`, `spotbugs-exclude.xml`) both in the build and in the site reports, and their `check` goals run
+  during `verify`.
+- Code shared by the threshold factor optimizers has been moved up to remove duplication: threshold factor range,
+  measurements generator settings and interval detection results are now implemented by
+  `IntervalDetectorThresholdFactorOptimizer`, and the new `BaseAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer`
+  is the parent of `AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer` and
+  `AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer`. Public methods and constants of the
+  existing optimizers are unchanged. `IntervalDetectorThresholdFactorOptimizer` now declares the abstract method
+  `evaluateForThresholdFactor(double)`, which custom subclasses must implement.
+- `INSLooselyCoupledKalmanConfigCreator.sstGyroscopeNoiseRootPsdSource(...)` has been renamed to
+  `setGyroscopeNoiseRootPsdSource(...)` to fix a typo in its name.
 
 ### Fixed
 

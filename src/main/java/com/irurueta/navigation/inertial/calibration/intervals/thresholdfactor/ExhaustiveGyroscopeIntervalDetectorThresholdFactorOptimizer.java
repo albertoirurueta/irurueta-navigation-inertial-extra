@@ -134,54 +134,6 @@ public class ExhaustiveGyroscopeIntervalDetectorThresholdFactorOptimizer extends
     @Override
     public double optimize() throws NotReadyException, LockedException,
             IntervalDetectorThresholdFactorOptimizerException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        var hasResult = false;
-        resetResults();
-        try {
-            running = true;
-
-            initProgress();
-            final var count = computeExhaustiveCount(minThresholdFactor, maxThresholdFactor, thresholdFactorStep);
-            final var progressStep = 1.0f / count;
-
-            if (listener != null) {
-                listener.onOptimizeStart(this);
-            }
-
-            for (var i = 0; i < count; i++) {
-                final var thresholdFactor = Math.min(maxThresholdFactor,
-                        minThresholdFactor + i * thresholdFactorStep);
-                try {
-                    if (evaluateForThresholdFactor(thresholdFactor) < Double.MAX_VALUE) {
-                        hasResult = true;
-                    }
-                } catch (final Exception ignore) {
-                    // when an error occurs, skip to the next iteration
-                }
-
-                progress += progressStep;
-                checkAndNotifyProgress();
-            }
-
-            if (!hasResult) {
-                throw new IntervalDetectorThresholdFactorOptimizerException();
-            }
-
-            if (listener != null) {
-                listener.onOptimizeEnd(this);
-            }
-
-        } finally {
-            running = false;
-        }
-
-        return optimalThresholdFactor;
+        return optimizeExhaustively(thresholdFactorStep);
     }
 }
