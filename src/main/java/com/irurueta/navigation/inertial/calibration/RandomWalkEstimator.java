@@ -3857,15 +3857,15 @@ public class RandomWalkEstimator implements AccelerometerBiasRandomWalkSource,
      * When enabled, provided calibration data is used; otherwise it is
      * ignored.
      *
-     * @param fixKinematics true if measured kinematics must be fixed or not.
+     * @param fixKinematicsEnabled true if measured kinematics must be fixed or not.
      * @throws LockedException if estimator is currently running.
      */
-    public void setFixKinematicsEnabled(final boolean fixKinematics) throws LockedException {
+    public void setFixKinematicsEnabled(final boolean fixKinematicsEnabled) throws LockedException {
         if (running) {
             throw new LockedException();
         }
-        this.fixKinematics = fixKinematics;
-        driftEstimator.setFixKinematicsEnabled(fixKinematics);
+        this.fixKinematics = fixKinematicsEnabled;
+        driftEstimator.setFixKinematicsEnabled(fixKinematicsEnabled);
     }
 
     /**
@@ -4331,10 +4331,10 @@ public class RandomWalkEstimator implements AccelerometerBiasRandomWalkSource,
      * If kinematics fix is disabled, this will be equal to the last
      * provided measured kinematics.
      *
-     * @return last fixed body kinematics.
+     * @return a copy of last fixed body kinematics.
      */
     public BodyKinematics getFixedKinematics() {
-        return fixedKinematics;
+        return new BodyKinematics(fixedKinematics);
     }
 
     /**

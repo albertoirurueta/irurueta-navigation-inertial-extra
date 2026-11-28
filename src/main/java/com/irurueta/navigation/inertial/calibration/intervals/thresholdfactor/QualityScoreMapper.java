@@ -28,5 +28,5 @@ public interface QualityScoreMapper<T> {
      * @param value type of measurement.
      * @return mapped quality score.
      */
-    double map(final T value);
+    double map(T value);
 }

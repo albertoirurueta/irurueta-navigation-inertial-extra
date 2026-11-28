@@ -49,6 +49,14 @@ import com.irurueta.navigation.inertial.INSLooselyCoupledKalmanState;
 public class KalmanDriftEstimator extends DriftEstimator {
 
     /**
+     * Relative tolerance used when converting the Kalman filter epoch interval
+     * into a number of samples, so that an epoch interval that is an exact
+     * multiple of the time interval is not rounded up because of floating-point
+     * error.
+     */
+    private static final double EPOCH_SAMPLES_TOLERANCE = 1e-9;
+
+    /**
      * Configuration parameters for INS Loosely Coupled Kalman filter obtained
      * through calibration.
      */
@@ -86,14 +94,6 @@ public class KalmanDriftEstimator extends DriftEstimator {
      * Number of samples between consecutive static position and velocity fixes.
      */
     private int epochSamples = 1;
-
-    /**
-     * Relative tolerance used when converting the Kalman filter epoch interval
-     * into a number of samples, so that an epoch interval that is an exact
-     * multiple of the time interval is not rounded up because of floating-point
-     * error.
-     */
-    private static final double EPOCH_SAMPLES_TOLERANCE = 1e-9;
 
     /**
      * Constructor.

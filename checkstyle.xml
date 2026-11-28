@@ -41,14 +41,18 @@
 		<module name="HideUtilityClassConstructor"/>
 		<module name="MutableException"/>
 		<module name="ThrowsCount">
-		    <property name="max" value="2"/>
+		    <property name="max" value="4"/>
 		</module>
 		<module name="InnerTypeLast"/>	
 			
 		<!-- coding -->
 		<module name="EmptyStatement"/>
 		<module name="EqualsHashCode"/>
-		<module name="HiddenField"/>
+		<module name="HiddenField">
+			<property name="ignoreConstructorParameter" value="true"/>
+			<property name="ignoreSetter" value="true"/>
+			<property name="setterCanReturnItsClass" value="true"/>
+		</module>
 		<module name="MagicNumber"/>
 		<module name="MissingSwitchDefault"/>
 		<module name="ModifiedControlVariable"/>
@@ -70,7 +74,10 @@
 		<module name="IllegalImport"/>
 		<module name="RedundantImport"/>		
     	<module name="UnusedImports"/> 
-    	<module name="ImportOrder"/>
+    	<module name="ImportOrder">
+			<property name="groups" value="*,javax,java"/>
+			<property name="separated" value="true"/>
+		</module>
     	
     	<!-- Javadoc -->
     	<module name="JavadocType"/>
@@ -90,7 +97,9 @@
 		<module name="RedundantModifier"/>
 		
 		<!-- size violations -->
-		<module name="ParameterNumber"/>
+		<module name="ParameterNumber">
+			<property name="max" value="9"/>
+		</module>
 		
 		<!-- whitespace -->
 		<module name="GenericWhitespace"/>

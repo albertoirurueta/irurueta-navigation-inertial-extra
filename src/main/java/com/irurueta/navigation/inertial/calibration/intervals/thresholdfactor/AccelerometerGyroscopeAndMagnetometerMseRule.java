@@ -35,6 +35,6 @@ public interface AccelerometerGyroscopeAndMagnetometerMseRule {
      * @param magnetometerMse  magnetometer calibration MSE.
      * @return single MSE value.
      */
-    double evaluate(final double accelerometerMse, final double gyroscopeMse,
-                    final double magnetometerMse);
+    double evaluate(double accelerometerMse, double gyroscopeMse,
+                    double magnetometerMse);
 }

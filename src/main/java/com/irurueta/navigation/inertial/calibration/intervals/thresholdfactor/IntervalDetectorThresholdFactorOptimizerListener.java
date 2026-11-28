@@ -29,14 +29,14 @@ public interface IntervalDetectorThresholdFactorOptimizerListener<T,
      *
      * @param optimizer optimizer that raised the event.
      */
-    void onOptimizeStart(final IntervalDetectorThresholdFactorOptimizer<T, S> optimizer);
+    void onOptimizeStart(IntervalDetectorThresholdFactorOptimizer<T, S> optimizer);
 
     /**
      * Called when optimization ends.
      *
      * @param optimizer optimizer that raised the event.
      */
-    void onOptimizeEnd(final IntervalDetectorThresholdFactorOptimizer<T, S> optimizer);
+    void onOptimizeEnd(IntervalDetectorThresholdFactorOptimizer<T, S> optimizer);
 
     /**
      * Called when optimization progress changes significantly.
@@ -46,5 +46,5 @@ public interface IntervalDetectorThresholdFactorOptimizerListener<T,
      *                  and 1.0.
      */
     void onOptimizeProgressChange(
-            final IntervalDetectorThresholdFactorOptimizer<T, S> optimizer, float progress);
+            IntervalDetectorThresholdFactorOptimizer<T, S> optimizer, float progress);
 }

@@ -32,5 +32,5 @@ public interface AccelerometerAndGyroscopeMseRule {
      * @param gyroscopeMse     gyroscope calibration MSE.
      * @return single MSE value.
      */
-    double evaluate(final double accelerometerMse, final double gyroscopeMse);
+    double evaluate(double accelerometerMse, double gyroscopeMse);
 }

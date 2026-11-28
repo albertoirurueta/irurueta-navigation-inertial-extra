@@ -27,7 +27,7 @@ public interface DriftEstimatorListener {
      *
      * @param estimator estimator that raised the event.
      */
-    void onStart(final DriftEstimator estimator);
+    void onStart(DriftEstimator estimator);
 
     /**
      * Called when a measured body kinematics sample is added containing new
@@ -37,14 +37,14 @@ public interface DriftEstimatorListener {
      * @param measuredKinematics measured kinematics being added.
      * @param fixedKinematics fixed kinematics taking into account calibration data.
      */
-    void onBodyKinematicsAdded(final DriftEstimator estimator,
-                               final BodyKinematics measuredKinematics,
-                               final BodyKinematics fixedKinematics);
+    void onBodyKinematicsAdded(DriftEstimator estimator,
+                               BodyKinematics measuredKinematics,
+                               BodyKinematics fixedKinematics);
 
     /**
      * Called when estimation is reset.
      *
      * @param estimator estimator that raised the event.
      */
-    void onReset(final DriftEstimator estimator);
+    void onReset(DriftEstimator estimator);
 }

@@ -2571,14 +2571,14 @@ public class DriftEstimator {
      * When enabled, provided calibration data is used; otherwise it is
      * ignored.
      *
-     * @param fixKinematics true if measured kinematics must be fixed or not.
+     * @param fixKinematicsEnabled true if measured kinematics must be fixed or not.
      * @throws LockedException if estimator is currently running.
      */
-    public void setFixKinematicsEnabled(final boolean fixKinematics) throws LockedException {
+    public void setFixKinematicsEnabled(final boolean fixKinematicsEnabled) throws LockedException {
         if (running) {
             throw new LockedException();
         }
-        this.fixKinematics = fixKinematics;
+        this.fixKinematics = fixKinematicsEnabled;
     }
 
     /**
