@@ -2917,6 +2917,9 @@ class BracketedGyroscopeIntervalDetectorThresholdFactorOptimizerTest implements
 
             // use generated measurements from a generator that used the optimal threshold factor
             calibrator.setSequences(generatorMeasurements);
+            // quality scores left by the optimizer belong to the last evaluated threshold factor, not the optimal one
+            calibrator.setQualityScores(generatorMeasurements.stream()
+                    .mapToDouble(optimizer.getQualityScoreMapper()::map).toArray());
 
             // calibrate
             try {
