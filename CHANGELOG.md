@@ -7,6 +7,74 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-28
+
+### Changed
+
+- Updated dependency versions: `irurueta-numerical` to 1.7.1, `irurueta-geometry` to 1.6.2, `irurueta-navigation` to
+  1.8.3, and `irurueta-navigation-inertial` to 1.12.1. Since `irurueta-navigation-inertial` 1.12.0 the static interval
+  detector uses a variance-based statistic, so the base noise level and threshold reported by the threshold factor
+  optimizers (`getAccelerometerBaseNoiseLevel()`, `getThreshold()`) are now expressed in squared sensor units (e.g.
+  (m/s^2)^2), and their measurement-typed getters (`getAccelerometerBaseNoiseLevelAsMeasurement()`,
+  `getThresholdAsMeasurement()`, `getBaseNoiseLevelAbsoluteThresholdAsMeasurement()`) return the square root of that
+  value so they stay in sensor units.
+- The initial gyroscope bias is now applied by default when calibrating gyroscopes in the threshold factor
+  optimizers. A new `isInitialGyroscopeBiasUsed()` / `setInitialGyroscopeBiasUsed(boolean)` option (default `true`)
+  allows opting out.
+- The default combined MSE rules (`DefaultAccelerometerAndGyroscopeMseRule` and
+  `DefaultAccelerometerGyroscopeAndMagnetometerMseRule`) now use the accelerometer MSE only.
+- `DefaultGyroscopeQualityScoreMapper` now scores sequences depending on their duration (`1 / (1 + duration)`).
+- The default threshold factor range `[2, 10]` is kept. With `irurueta-navigation-inertial` 1.12.1 the threshold factor
+  refers to the variance-norm statistic (roughly the square of the factor used by previous versions).
+- Bracketed threshold factor optimizers now penalise invalid factors with `1e30` instead of `Double.MAX_VALUE`, start
+  from the centre of the configured range, and document the limitation of Brent's method on the piecewise-constant
+  objective (the exhaustive optimizers are recommended).
+- Behaviour changes in `RandomWalkEstimator` and `KalmanDriftEstimator`: the number of drift periods, the reported
+  variance values (now population variances) and the Kalman drift values differ from previous releases.
+- Getters of estimated calibration results in the threshold factor optimizers (`getEstimatedBiases()`,
+  `getEstimatedMa()`, `getEstimatedGg()`, `getEstimatedMg()`, `getEstimatedMm()`, `getEstimatedHardIron()` and their
+  accelerometer/gyroscope/magnetometer prefixed variants) and `RandomWalkEstimator.getFixedKinematics()` now return
+  copies instead of internal instances.
+- Checkstyle, PMD (including CPD) and SpotBugs now use the project configuration (`checkstyle.xml`,
+  `pmd-ruleset.xml`, `spotbugs-exclude.xml`) both in the build and in the site reports, and their `check` goals run
+  during `verify`.
+- Code shared by the threshold factor optimizers has been moved up to remove duplication: threshold factor range,
+  measurements generator settings and interval detection results are now implemented by
+  `IntervalDetectorThresholdFactorOptimizer`, and the new `BaseAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer`
+  is the parent of `AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer` and
+  `AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer`. Public methods and constants of the
+  existing optimizers are unchanged. `IntervalDetectorThresholdFactorOptimizer` now declares the abstract method
+  `evaluateForThresholdFactor(double)`, which custom subclasses must implement.
+- `INSLooselyCoupledKalmanConfigCreator.sstGyroscopeNoiseRootPsdSource(...)` has been renamed to
+  `setGyroscopeNoiseRootPsdSource(...)` to fix a typo in its name.
+
+### Fixed
+
+- Gyroscope biases are no longer lost when using gyroscope calibrators with known biases.
+- `Bracketed*` threshold factor optimizers now always notify a final 100% progress change when optimization
+  succeeds. Previously no progress was notified at all when the optimizer converged in very few iterations.
+- Threshold factor optimizers no longer report success or stale results: results are reset before each run, and
+  `optimize()` throws `IntervalDetectorThresholdFactorOptimizerException` when no threshold factor yields a valid
+  calibration.
+- `getAccelerometerBaseNoiseLevelPsd()` and `getAccelerometerBaseNoiseLevelRootPsd()` of every threshold factor
+  optimizer now return the PSD computed by the measurements generator from the standard deviation of the
+  initialization period, instead of deriving it from the base noise level. With `irurueta-navigation-inertial` 1.12.0
+  or later that base noise level is variance-based, so the derived PSD had wrong units and gave a wrong accelerometer
+  noise PSD to `INSLooselyCoupledKalmanConfigCreator`.
+- Bracketed optimizers now set the bracket from the current threshold factor range at the start of `optimize()`, with
+  a centre start, instead of ignoring the configured range.
+- `RandomWalkEstimator` closes a drift period when `(n + 1) % period == 0`, fixing an off-by-one in period counting.
+- `RandomWalkEstimator` computes variances with the Welford recursion (population variance) instead of an
+  unstable formula.
+- `RandomWalkEstimator.reset()` now also resets its internal drift estimator.
+- `KalmanDriftEstimator` feeds static fixes (position and velocity of the reference frame, zero velocity for a static
+  body) every epoch interval, rounded up to a whole number of samples so the filter never rejects them, and integrates
+  the first sample over one `timeInterval`.
+- Exhaustive optimizers iterate by index and always evaluate the maximum threshold factor, also when the range is
+  not a multiple of the step. `optimize()` throws `IntervalDetectorThresholdFactorOptimizerException` when the step is
+  too small for the range.
+- Javadoc corrections in the estimators and optimizers.
+
 ## [1.8.1] - 2026-11-17
 
 ### Changed
@@ -137,7 +205,8 @@ Initial release. This library provides additional GNSS/INS calibration estimator
 - Listener interfaces (`DriftEstimatorListener`, `RandomWalkEstimatorListener`,
   `IntervalDetectorThresholdFactorOptimizerListener`) for progress/result callbacks.
 
-[Unreleased]: https://github.com/albertoirurueta/irurueta-navigation-inertial-extra/compare/1.8.1...HEAD
+[Unreleased]: https://github.com/albertoirurueta/irurueta-navigation-inertial-extra/compare/1.9.0...HEAD
+[1.9.0]: https://github.com/albertoirurueta/irurueta-navigation-inertial-extra/compare/1.8.1...1.9.0
 [1.8.1]: https://github.com/albertoirurueta/irurueta-navigation-inertial-extra/compare/1.8.0...1.8.1
 [1.8.0]: https://github.com/albertoirurueta/irurueta-navigation-inertial-extra/compare/1.7.0...1.8.0
 [1.7.0]: https://github.com/albertoirurueta/irurueta-navigation-inertial-extra/compare/1.6.0...1.7.0

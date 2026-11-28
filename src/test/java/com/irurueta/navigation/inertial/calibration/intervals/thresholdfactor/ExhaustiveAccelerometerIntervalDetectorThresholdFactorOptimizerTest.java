@@ -48,13 +48,19 @@ import com.irurueta.units.AccelerationUnit;
 import com.irurueta.units.Time;
 import com.irurueta.units.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implements
         IntervalDetectorThresholdFactorOptimizerListener<BodyKinematics,
@@ -201,7 +207,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -272,7 +278,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -343,7 +349,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -421,7 +427,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -459,6 +465,36 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
         final var wrongCalibrator = new KnownFrameAccelerometerNonLinearLeastSquaresCalibrator();
         assertThrows(IllegalArgumentException.class,
                 () -> new ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizer(ds, wrongCalibrator));
+    }
+
+    @Test
+    void testComputeExhaustiveCount() throws IntervalDetectorThresholdFactorOptimizerException {
+        // range is a multiple of the step: both limits are evaluated once
+        assertEquals(9, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 10.0, 1.0));
+        assertEquals(4, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(0.0, 0.3, 0.1));
+        assertEquals(81, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 10.0, 0.1));
+
+        // range is not a multiple of the step: the maximum is evaluated as an extra value, both
+        // when the remainder is smaller and larger than half a step
+        assertEquals(82, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 10.04, 0.1));
+        assertEquals(82, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 10.06, 0.1));
+        assertEquals(4, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(0.0, 0.25, 0.1));
+
+        // the last evaluated value never exceeds the maximum and reaches it
+        final var count = IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 10.04, 0.1);
+        assertEquals(10.04, Math.min(10.04, 2.0 + (count - 1) * 0.1), 0.0);
+        assertTrue(2.0 + (count - 2) * 0.1 < 10.04);
+
+        // step larger than the range: minimum and maximum
+        assertEquals(2, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 3.0, 5.0));
+        // empty range
+        assertEquals(1, IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 2.0, 1.0));
+
+        // step too small for the range
+        assertThrows(IntervalDetectorThresholdFactorOptimizerException.class,
+                () -> IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 10.0, 1e-9));
+        assertThrows(IntervalDetectorThresholdFactorOptimizerException.class,
+                () -> IntervalDetectorThresholdFactorOptimizer.computeExhaustiveCount(2.0, 10.0, 0.0));
     }
 
     @Test
@@ -744,7 +780,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
 
         // check default value
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
 
@@ -845,7 +881,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -853,14 +889,19 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -925,6 +966,152 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
     }
 
     @Test
+    void optimize_whenRangeIsNotMultipleOfStep_evaluatesMaximumAndReportsFullProgress() throws Exception {
+        final var optimizer = spy(new ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizer());
+        doReturn(true).when(optimizer).isReady();
+        doReturn(1.0).when(optimizer).evaluateForThresholdFactor(anyDouble());
+
+        optimizer.setThresholdFactorRange(0.0, 0.25);
+        optimizer.setThresholdFactorStep(0.1);
+
+        optimizer.optimize();
+
+        final var captor = ArgumentCaptor.forClass(Double.class);
+        verify(optimizer, times(4)).evaluateForThresholdFactor(captor.capture());
+        final var factors = captor.getAllValues();
+        assertEquals(0.0, factors.get(0), 1e-12);
+        assertEquals(0.1, factors.get(1), 1e-12);
+        assertEquals(0.2, factors.get(2), 1e-12);
+        assertEquals(0.25, factors.get(3), 0.0);
+        assertEquals(1.0f, optimizer.progress, 1e-6f);
+        assertFalse(optimizer.isRunning());
+    }
+
+    @Test
+    void optimize_whenRangeIsMultipleOfStep_evaluatesMaximumAndReportsFullProgress() throws Exception {
+        final var optimizer = spy(new ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizer());
+        doReturn(true).when(optimizer).isReady();
+        doReturn(1.0).when(optimizer).evaluateForThresholdFactor(anyDouble());
+
+        optimizer.setThresholdFactorRange(0.0, 0.3);
+        optimizer.setThresholdFactorStep(0.1);
+
+        optimizer.optimize();
+
+        final var captor = ArgumentCaptor.forClass(Double.class);
+        verify(optimizer, times(4)).evaluateForThresholdFactor(captor.capture());
+        final var factors = captor.getAllValues();
+        assertEquals(0.0, factors.get(0), 1e-12);
+        assertEquals(0.1, factors.get(1), 1e-12);
+        assertEquals(0.2, factors.get(2), 1e-12);
+        assertEquals(0.3, factors.get(3), 0.0);
+        assertEquals(1.0f, optimizer.progress, 1e-6f);
+    }
+
+    @Test
+    void testOptimizeWhenNoThresholdFactorIsValidThrows() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException,
+            CalibrationException {
+
+        for (var t = 0; t < TIMES; t++) {
+            bodyKinematics.clear();
+            generatorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            final var ma = generateMaGeneral();
+            final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+            final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            assertTrue(generateBodyKinematics(nedFrame, ecefFrame, false, ma, accelNoiseRootPSD,
+                    gyroNoiseRootPSD, numMeasurements));
+
+            // configure calibrator and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var calibrator = new KnownGravityNormAccelerometerCalibrator(
+                    gravity.getNorm(), false, initialBa, initialMa);
+
+            // create optimizer
+            final var optimizer = new ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizer(dataSource,
+                    calibrator);
+            optimizer.setListener(this);
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            // too little data makes interval detection fail for every threshold factor
+            bodyKinematics.clear();
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertEquals(0.0, optimizer.getThreshold(), 0.0);
+            assertFalse(optimizer.isRunning());
+            return;
+        }
+    }
+
+    @Test
+    void testOptimizeAfterSuccessfulRunWithFailingDataThrowsAndResetsResults() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException,
+            CalibrationException {
+
+        for (var t = 0; t < TIMES; t++) {
+            bodyKinematics.clear();
+            generatorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            final var ma = generateMaGeneral();
+            final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+            final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            assertTrue(generateBodyKinematics(nedFrame, ecefFrame, false, ma, accelNoiseRootPSD,
+                    gyroNoiseRootPSD, numMeasurements));
+
+            // configure calibrator and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var calibrator = new KnownGravityNormAccelerometerCalibrator(
+                    gravity.getNorm(), false, initialBa, initialMa);
+
+            // create optimizer
+            final var optimizer = new ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizer(dataSource,
+                    calibrator);
+            optimizer.setListener(this);
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            optimizer.optimize();
+            assertTrue(optimizer.getThreshold() > 0.0);
+
+            // progress listener of this test only supports a single run
+            optimizer.setListener(null);
+
+            // too little data makes interval detection fail for every threshold factor
+            bodyKinematics.clear();
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertEquals(0.0, optimizer.getThreshold(), 0.0);
+            return;
+        }
+    }
+
+    @Test
     void testOptimizeCommonAxisSmallNoiseOnlyRotation() throws InvalidSourceAndDestinationFrameTypeException,
             WrongSizeException, LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException,
             CalibrationException {
@@ -971,7 +1158,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0, 
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -979,14 +1166,19 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1097,7 +1289,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1105,14 +1297,19 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1229,7 +1426,7 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1237,14 +1434,19 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1284,6 +1486,9 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
 
             // use generated measurements from a generator that used the optimal threshold factor
             calibrator.setMeasurements(generatorMeasurements);
+            // quality scores left by the optimizer belong to the last evaluated threshold factor, not the optimal one
+            calibrator.setQualityScores(generatorMeasurements.stream()
+                    .mapToDouble(optimizer.getQualityScoreMapper()::map).toArray());
 
             // calibrate
             calibrator.calibrate();
@@ -1533,12 +1738,14 @@ class ExhaustiveAccelerometerIntervalDetectorThresholdFactorOptimizerTest implem
         final var oldEcefFrame = new ECEFFrame(ecefFrame);
         final var newEcefFrame = new ECEFFrame();
 
-        var oldEcefX = ecefX - deltaX;
-        var oldEcefY = ecefY - deltaY;
-        var oldEcefZ = ecefZ - deltaZ;
-        var oldRoll = roll - deltaRoll;
-        var oldPitch = pitch - deltaPitch;
-        var oldYaw = yaw - deltaYaw;
+        // dynamic period starts at the current static position and orientation (no sudden jump), otherwise
+        // sequences that include static samples next to the motion would be inconsistent with the gravity vectors
+        var oldEcefX = ecefX;
+        var oldEcefY = ecefY;
+        var oldEcefZ = ecefZ;
+        var oldRoll = roll;
+        var oldPitch = pitch;
+        var oldYaw = yaw;
 
         for (var i = 0; i < numSamples; i++) {
             final var newRoll = oldRoll + deltaRoll;

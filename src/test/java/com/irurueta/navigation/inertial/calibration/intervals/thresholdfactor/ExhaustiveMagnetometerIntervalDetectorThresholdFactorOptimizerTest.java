@@ -53,12 +53,18 @@ import com.irurueta.units.AccelerationUnit;
 import com.irurueta.units.Time;
 import com.irurueta.units.TimeUnit;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
 import java.io.IOException;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest implements
         IntervalDetectorThresholdFactorOptimizerListener<BodyKinematicsAndMagneticFluxDensity,
@@ -226,7 +232,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -293,7 +299,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -360,7 +366,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -434,7 +440,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -754,7 +760,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
 
         // check default value
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
 
@@ -855,7 +861,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -863,14 +869,19 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -931,6 +942,152 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
     }
 
     @Test
+    void optimize_whenRangeIsNotMultipleOfStep_evaluatesMaximumAndReportsFullProgress() throws Exception {
+        final var optimizer = spy(new ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizer());
+        doReturn(true).when(optimizer).isReady();
+        doReturn(1.0).when(optimizer).evaluateForThresholdFactor(anyDouble());
+
+        optimizer.setThresholdFactorRange(0.0, 0.25);
+        optimizer.setThresholdFactorStep(0.1);
+
+        optimizer.optimize();
+
+        final var captor = ArgumentCaptor.forClass(Double.class);
+        verify(optimizer, times(4)).evaluateForThresholdFactor(captor.capture());
+        final var factors = captor.getAllValues();
+        assertEquals(0.0, factors.get(0), 1e-12);
+        assertEquals(0.1, factors.get(1), 1e-12);
+        assertEquals(0.2, factors.get(2), 1e-12);
+        assertEquals(0.25, factors.get(3), 0.0);
+        assertEquals(1.0f, optimizer.progress, 1e-6f);
+        assertFalse(optimizer.isRunning());
+    }
+
+    @Test
+    void optimize_whenRangeIsMultipleOfStep_evaluatesMaximumAndReportsFullProgress() throws Exception {
+        final var optimizer = spy(new ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizer());
+        doReturn(true).when(optimizer).isReady();
+        doReturn(1.0).when(optimizer).evaluateForThresholdFactor(anyDouble());
+
+        optimizer.setThresholdFactorRange(0.0, 0.3);
+        optimizer.setThresholdFactorStep(0.1);
+
+        optimizer.optimize();
+
+        final var captor = ArgumentCaptor.forClass(Double.class);
+        verify(optimizer, times(4)).evaluateForThresholdFactor(captor.capture());
+        final var factors = captor.getAllValues();
+        assertEquals(0.0, factors.get(0), 1e-12);
+        assertEquals(0.1, factors.get(1), 1e-12);
+        assertEquals(0.2, factors.get(2), 1e-12);
+        assertEquals(0.3, factors.get(3), 0.0);
+        assertEquals(1.0f, optimizer.progress, 1e-6f);
+    }
+
+    @Test
+    void testOptimizeWhenNoThresholdFactorIsValidThrows() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException, CalibrationException,
+            IOException {
+
+        for (var t = 0; t < TIMES; t++) {
+            bodyKinematicsAndMagneticFluxDensities.clear();
+            generatorMeasurements.clear();
+
+            // generate measurements
+            final var randomizer = new UniformRandomizer();
+
+            final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+            final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+            final var numMeasurements = KnownPositionAndInstantMagnetometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            final var hardIron = Matrix.newFromArray(generateHardIron(randomizer));
+            final var mm = generateSoftIronGeneral();
+            assertNotNull(mm);
+            final var timestamp = new Date(createTimestamp(randomizer));
+            final var nedPosition = createPosition(randomizer);
+            assertTrue(generateBodyKinematicsAndMagneticFluxDensity(false, hardIron, mm, accelNoiseRootPSD,
+                    gyroNoiseRootPSD, numMeasurements, timestamp, nedPosition, MAGNETOMETER_NOISE_STD));
+
+            // configure calibrator and data source
+            final var calibrator = new KnownPositionAndInstantMagnetometerCalibrator();
+            calibrator.setPosition(nedPosition);
+            calibrator.setCommonAxisUsed(false);
+            calibrator.setTime(timestamp);
+
+            // create optimizer
+            final var optimizer = new ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizer(dataSource,
+                    calibrator);
+            optimizer.setListener(this);
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            // too little data makes interval detection fail for every threshold factor
+            bodyKinematicsAndMagneticFluxDensities.clear();
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertEquals(0.0, optimizer.getThreshold(), 0.0);
+            assertFalse(optimizer.isRunning());
+            return;
+        }
+    }
+
+    @Test
+    void testOptimizeAfterSuccessfulRunWithFailingDataThrowsAndResetsResults() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException, CalibrationException,
+            IOException {
+
+        for (var t = 0; t < TIMES; t++) {
+            bodyKinematicsAndMagneticFluxDensities.clear();
+            generatorMeasurements.clear();
+
+            // generate measurements
+            final var randomizer = new UniformRandomizer();
+
+            final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+            final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+            final var numMeasurements = KnownPositionAndInstantMagnetometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            final var hardIron = Matrix.newFromArray(generateHardIron(randomizer));
+            final var mm = generateSoftIronGeneral();
+            assertNotNull(mm);
+            final var timestamp = new Date(createTimestamp(randomizer));
+            final var nedPosition = createPosition(randomizer);
+            assertTrue(generateBodyKinematicsAndMagneticFluxDensity(false, hardIron, mm, accelNoiseRootPSD,
+                    gyroNoiseRootPSD, numMeasurements, timestamp, nedPosition, MAGNETOMETER_NOISE_STD));
+
+            // configure calibrator and data source
+            final var calibrator = new KnownPositionAndInstantMagnetometerCalibrator();
+            calibrator.setPosition(nedPosition);
+            calibrator.setCommonAxisUsed(false);
+            calibrator.setTime(timestamp);
+
+            // create optimizer
+            final var optimizer = new ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizer(dataSource,
+                    calibrator);
+            optimizer.setListener(this);
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            optimizer.optimize();
+            assertTrue(optimizer.getThreshold() > 0.0);
+
+            // progress listener of this test only supports a single run
+            optimizer.setListener(null);
+
+            // too little data makes interval detection fail for every threshold factor
+            bodyKinematicsAndMagneticFluxDensities.clear();
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertEquals(0.0, optimizer.getThreshold(), 0.0);
+            return;
+        }
+    }
+
+    @Test
     void testOptimizeCommonAxisSmallNoiseOnlyRotation() throws WrongSizeException,
             InvalidSourceAndDestinationFrameTypeException, LockedException, NotReadyException,
             IntervalDetectorThresholdFactorOptimizerException, CalibrationException, IOException {
@@ -980,7 +1137,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -988,14 +1145,19 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1105,7 +1267,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1113,14 +1275,19 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1230,7 +1397,7 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1238,14 +1405,19 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
             assertEquals(accelerometerBaseNoiseLevel1, accelerometerBaseNoiseLevel2);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1280,6 +1452,9 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
 
             // use generated measurements from a generator that used the optimal threshold factor
             calibrator.setMeasurements(generatorMeasurements);
+            // quality scores left by the optimizer belong to the last evaluated threshold factor, not the optimal one
+            calibrator.setQualityScores(generatorMeasurements.stream()
+                    .mapToDouble(optimizer.getQualityScoreMapper()::map).toArray());
 
             // calibrate
             calibrator.calibrate();
@@ -1606,12 +1781,14 @@ class ExhaustiveMagnetometerIntervalDetectorThresholdFactorOptimizerTest impleme
         final var oldEcefFrame = new ECEFFrame(ecefFrame);
         final var newEcefFrame = new ECEFFrame();
 
-        var oldEcefX = ecefX - deltaX;
-        var oldEcefY = ecefY - deltaY;
-        var oldEcefZ = ecefZ - deltaZ;
-        var oldRoll = roll - deltaRoll;
-        var oldPitch = pitch - deltaPitch;
-        var oldYaw = yaw - deltaYaw;
+        // dynamic period starts at the current static position and orientation (no sudden jump), otherwise
+        // sequences that include static samples next to the motion would be inconsistent with the gravity vectors
+        var oldEcefX = ecefX;
+        var oldEcefY = ecefY;
+        var oldEcefZ = ecefZ;
+        var oldRoll = roll;
+        var oldPitch = pitch;
+        var oldYaw = yaw;
 
         for (var i = 0; i < numSamples; i++) {
             final var newRoll = oldRoll + deltaRoll;

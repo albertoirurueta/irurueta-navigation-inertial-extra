@@ -24,7 +24,7 @@ Additional calibration estimators for GNSS/INS navigation
 `irurueta-navigation-inertial-extra` builds on top of
 [irurueta-navigation-inertial](https://github.com/albertoirurueta/irurueta-navigation-inertial) with the
 higher-level tools needed to validate an IMU calibration and to automatically tune it: drift estimation, sensor
-random-walk (Allan-variance-style) estimation, and threshold-factor optimizers for the static/dynamic interval
+random-walk estimation, and threshold-factor optimizers for the static/dynamic interval
 detectors used during calibration data collection.
 
 > **⚠️ Experimental.** This library implements research-grade calibration-validation and tuning techniques —
@@ -40,8 +40,8 @@ detectors used during calibration data collection.
 | --- | --- |
 | Language | Java 21 |
 | Build tool | Maven |
-| Current development version | 1.9.0-SNAPSHOT |
-| Latest release | 1.8.1 |
+| Current development version | 1.10.0-SNAPSHOT |
+| Latest release | 1.9.0 |
 | License | Apache License 2.0 |
 | CI | GitHub Actions — build/test/Sonar/docs on every push to `develop`, and on every published release |
 | Quality | SonarCloud, JaCoCo coverage, Checkstyle, SpotBugs, PMD |
@@ -64,7 +64,7 @@ Latest release:
 <dependency>
     <groupId>com.irurueta</groupId>
     <artifactId>irurueta-navigation-inertial-extra</artifactId>
-    <version>1.8.1</version>
+    <version>1.9.0</version>
     <scope>compile</scope>
 </dependency>
 ```
@@ -74,7 +74,7 @@ Latest snapshot:
 <dependency>
     <groupId>com.irurueta</groupId>
     <artifactId>irurueta-navigation-inertial-extra</artifactId>
-    <version>1.9.0-SNAPSHOT</version>
+    <version>1.10.0-SNAPSHOT</version>
     <scope>compile</scope>
 </dependency>
 ```

@@ -16,18 +16,13 @@
 package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
 
 import com.irurueta.navigation.LockedException;
-import com.irurueta.navigation.NavigationException;
 import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.BodyKinematics;
 import com.irurueta.navigation.inertial.calibration.StandardDeviationBodyKinematics;
 import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerCalibratorMeasurementType;
 import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerNonLinearCalibrator;
-import com.irurueta.numerical.EvaluationException;
-import com.irurueta.numerical.InvalidBracketRangeException;
-import com.irurueta.numerical.NumericalException;
-import com.irurueta.numerical.SingleDimensionFunctionEvaluatorListener;
 import com.irurueta.numerical.optimization.BracketedSingleOptimizer;
 import com.irurueta.numerical.optimization.BrentSingleOptimizer;
-import com.irurueta.numerical.optimization.OnIterationCompletedListener;
 
 /**
  * Optimizes the threshold factor for interval detection of accelerometer data based on
@@ -37,37 +32,38 @@ import com.irurueta.numerical.optimization.OnIterationCompletedListener;
  * {@link AccelerometerCalibratorMeasurementType#STANDARD_DEVIATION_BODY_KINEMATICS}).
  * This implementation uses a {@link BracketedSingleOptimizer} to find the threshold
  * factor value that minimizes Mean Square Error (MSE) for calibration parameters.
+ * <p>
+ * The search range is the one defined by the minimum and maximum threshold factors
+ * (see {@code setThresholdFactorRange}). The bracket of the underlying optimizer is updated
+ * with that range (using its centre as intermediate point) each time an optimizer is set and
+ * before each optimization, so changes of the range are always honoured.
+ * <p>
+ * Notice that the objective function (MSE as a function of the threshold factor) is piecewise
+ * constant, since the detected static intervals only change at discrete threshold factor
+ * values. Hence, it contains plateaus where gradient-free bracketed methods such as Brent's
+ * cannot make progress, and the returned threshold factor is the best one <i>evaluated</i> by
+ * the optimizer, which is not necessarily the minimum within the range.
+ * For a reliable result, the {@code Exhaustive*} threshold factor optimizers are recommended
+ * as the default choice.
  */
 public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer extends
         AccelerometerIntervalDetectorThresholdFactorOptimizer {
 
     /**
-     * A bracketed single optimizer to find the threshold factor value that
-     * minimizes the Mean Square Error (MSE) for calibration parameters.
+     * Search of the threshold factor value that minimizes the Mean Square Error (MSE)
+     * for calibration parameters by using a bracketed single optimizer.
      */
-    private BracketedSingleOptimizer mseOptimizer;
-
-    /**
-     * Listener for optimizer.
-     */
-    private SingleDimensionFunctionEvaluatorListener optimizerListener;
-
-    /**
-     * Iteration listener for {@link BracketedSingleOptimizer}.
-     */
-    private OnIterationCompletedListener iterationCompletedListener;
+    private final BracketedThresholdFactorSearch<
+            BodyKinematics,
+            AccelerometerIntervalDetectorThresholdFactorOptimizerDataSource> search =
+            new BracketedThresholdFactorSearch<>(this);
 
     /**
      * Constructor.
      */
     public BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer() {
         super();
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -78,12 +74,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
     public BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer(
             final AccelerometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource) {
         super(dataSource);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -97,12 +88,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
     public BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer(
             final AccelerometerNonLinearCalibrator calibrator) {
         super(calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -118,12 +104,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
             final AccelerometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
             final AccelerometerNonLinearCalibrator calibrator) {
         super(dataSource, calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(new BrentSingleOptimizer());
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(new BrentSingleOptimizer());
     }
 
     /**
@@ -133,12 +114,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
      *                     minimizes MSE for calibration parameters.
      */
     public BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer(final BracketedSingleOptimizer mseOptimizer) {
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -152,12 +128,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
             final AccelerometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
             final BracketedSingleOptimizer mseOptimizer) {
         super(dataSource);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -174,12 +145,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
             final AccelerometerNonLinearCalibrator calibrator,
             final BracketedSingleOptimizer mseOptimizer) {
         super(calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -198,12 +164,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
             final AccelerometerNonLinearCalibrator calibrator,
             final BracketedSingleOptimizer mseOptimizer) {
         super(dataSource, calibrator);
-        initializeOptimizerListeners();
-        try {
-            setMseOptimizer(mseOptimizer);
-        } catch (final LockedException ignore) {
-            // never happens
-        }
+        search.initMseOptimizer(mseOptimizer);
     }
 
     /**
@@ -214,7 +175,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
      * MSE for calibration parameters.
      */
     public BracketedSingleOptimizer getMseOptimizer() {
-        return mseOptimizer;
+        return search.getMseOptimizer();
     }
 
     /**
@@ -226,22 +187,7 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
      * @throws LockedException if optimizer is already running.
      */
     public void setMseOptimizer(final BracketedSingleOptimizer optimizer) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        try {
-            if (optimizer != null) {
-                optimizer.setBracket(minThresholdFactor, minThresholdFactor, maxThresholdFactor);
-                optimizer.setListener(optimizerListener);
-                optimizer.setOnIterationCompletedListener(iterationCompletedListener);
-            }
-            mseOptimizer = optimizer;
-        } catch (final com.irurueta.numerical.LockedException e) {
-            throw new LockedException(e);
-        } catch (final InvalidBracketRangeException ignore) {
-            // never happens
-        }
+        search.setMseOptimizer(optimizer);
     }
 
     /**
@@ -251,74 +197,26 @@ public class BracketedAccelerometerIntervalDetectorThresholdFactorOptimizer exte
      */
     @Override
     public boolean isReady() {
-        return super.isReady() && mseOptimizer != null;
+        return super.isReady() && search.isReady();
     }
 
     /**
      * Optimizes the threshold factor for a static interval detector or measurement
-     * generator to minimize MSE (Minimum Squared Error) of estimated
+     * generator to minimize MSE (Mean Square Error) of estimated
      * calibration parameters.
      *
      * @return optimized threshold factor.
      * @throws NotReadyException                                 if this optimizer is not ready to start optimization.
      * @throws LockedException                                   if optimizer is already running.
      * @throws IntervalDetectorThresholdFactorOptimizerException if optimization fails for
-     *                                                           some reason.
+     *                                                           some reason, or if no threshold
+     *                                                           factor produced a valid calibration
+     *                                                           result (in which case no result is kept).
      */
     @Override
     public double optimize() throws NotReadyException, LockedException,
             IntervalDetectorThresholdFactorOptimizerException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        if (!isReady()) {
-            throw new NotReadyException();
-        }
-
-        try {
-            running = true;
-
-            initProgress();
-
-            if (listener != null) {
-                listener.onOptimizeStart(this);
-            }
-
-            minMse = Double.MAX_VALUE;
-            mseOptimizer.minimize();
-
-            if (listener != null) {
-                listener.onOptimizeEnd(this);
-            }
-
-            return optimalThresholdFactor;
-        } catch (final NumericalException e) {
-            throw new IntervalDetectorThresholdFactorOptimizerException(e);
-        } finally {
-            running = false;
-        }
+        return search.optimize();
     }
 
-    /**
-     * Initializes optimizer listener.
-     */
-    private void initializeOptimizerListeners() {
-        optimizerListener = point -> {
-            try {
-                return evaluateForThresholdFactor(point);
-            } catch (final NavigationException e) {
-                throw new EvaluationException(e);
-            }
-        };
-
-        iterationCompletedListener = (optimizer, iteration, maxIterations) -> {
-            if (maxIterations == null) {
-                return;
-            }
-
-            progress = (float) iteration / (float) maxIterations;
-            checkAndNotifyProgress();
-        };
-    }
 }

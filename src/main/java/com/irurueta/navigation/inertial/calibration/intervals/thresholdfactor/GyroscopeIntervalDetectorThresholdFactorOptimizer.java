@@ -28,18 +28,18 @@ import com.irurueta.navigation.inertial.calibration.GyroscopeCalibrationSource;
 import com.irurueta.navigation.inertial.calibration.GyroscopeNoiseRootPsdSource;
 import com.irurueta.navigation.inertial.calibration.StandardDeviationTimedBodyKinematics;
 import com.irurueta.navigation.inertial.calibration.TimedBodyKinematics;
-import com.irurueta.navigation.inertial.calibration.accelerometer.KnownBiasAccelerometerCalibrator;
 import com.irurueta.navigation.inertial.calibration.generators.GyroscopeMeasurementsGenerator;
 import com.irurueta.navigation.inertial.calibration.generators.GyroscopeMeasurementsGeneratorListener;
+import com.irurueta.navigation.inertial.calibration.gyroscope.EasyGyroscopeCalibrator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeCalibratorMeasurementOrSequenceType;
 import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.KnownBiasGyroscopeCalibrator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.OrderedBodyKinematicsSequenceGyroscopeCalibrator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.QualityScoredGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.RobustEasyGyroscopeCalibrator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.UnknownBiasGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.UnknownBiasNonLinearGyroscopeCalibrator;
 import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
-import com.irurueta.units.Acceleration;
-import com.irurueta.units.AccelerationUnit;
-import com.irurueta.units.Time;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,6 +52,19 @@ import java.util.List;
  * Only gyroscope calibrators based on unknown orientation are supported (in other terms,
  * calibrators must be {@link GyroscopeNonLinearCalibrator} and must support
  * {@link GyroscopeCalibratorMeasurementOrSequenceType#BODY_KINEMATICS_SEQUENCE}).
+ * By default, and like the reference paper and imu_tk do, the mean angular rate measured during the
+ * initial static period (see {@link #getInitialStaticSamples()}) is taken as the gyroscope bias and is
+ * applied to the gyroscope calibrator before calibration: it is set as the known bias
+ * ({@link KnownBiasGyroscopeCalibrator}) or as the initial bias of the calibrator
+ * ({@link EasyGyroscopeCalibrator} or {@link UnknownBiasNonLinearGyroscopeCalibrator}). Calibrators implementing neither interface are left
+ * untouched. This behaviour can be disabled with {@link #setInitialGyroscopeBiasUsed(boolean)}, in which
+ * case the bias (or initial bias) provided by the caller is kept as is.
+ * The threshold factor multiplies the noise level estimated from the initial static period to obtain
+ * the threshold used by {@link TriadStaticIntervalDetector}. Since irurueta-navigation-inertial 1.12.1 the
+ * statistic compared against that threshold is the variance norm of the window of samples, in the same way
+ * as imu_tk, whose {@code th_mult} is swept between 2 and 10. Threshold factors tuned for earlier versions,
+ * which used the standard deviation norm statistic, correspond roughly to the square {@code k^2} of the
+ * factor {@code k} used with those versions.
  */
 public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
         IntervalDetectorThresholdFactorOptimizer<TimedBodyKinematics,
@@ -60,24 +73,10 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
         GyroscopeCalibrationSource, AccelerometerNoiseRootPsdSource {
 
     /**
-     * Default minimum threshold factor.
+     * Indicates whether the average angular speed of the initial static period is applied as the
+     * gyroscope bias of the gyroscope calibrator before calibration.
      */
-    public static final double DEFAULT_MIN_THRESHOLD_FACTOR = 2.0;
-
-    /**
-     * Default maximum threshold factor.
-     */
-    public static final double DEFAULT_MAX_THRESHOLD_FACTOR = 10.0;
-
-    /**
-     * Minimum threshold factor.
-     */
-    protected double minThresholdFactor = DEFAULT_MIN_THRESHOLD_FACTOR;
-
-    /**
-     * Maximum threshold factor.
-     */
-    protected double maxThresholdFactor = DEFAULT_MAX_THRESHOLD_FACTOR;
+    private boolean initialGyroscopeBiasUsed = true;
 
     /**
      * Gyroscope calibrator.
@@ -106,22 +105,6 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
      * expressed as (rad * s^-0.5).
      */
     private double angularSpeedNoiseRootPsd;
-
-    /**
-     * Accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found expressed in
-     * meters per squared second (m/s^2).
-     * This is equal to the standard deviation of the accelerometer measurements
-     * during the initialization phase.
-     */
-    private double baseNoiseLevel;
-
-    /**
-     * Threshold to determine static/dynamic period changes expressed in
-     * meters per squared second (m/s^2) for the best calibration solution that
-     * has been found.
-     */
-    private double threshold;
 
     /**
      * Estimated covariance matrix for estimated parameters.
@@ -272,6 +255,36 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
     }
 
     /**
+     * Indicates whether the average angular speed measured during the initial static period
+     * is used as the gyroscope bias of the gyroscope calibrator (known bias or initial bias),
+     * as the reference paper and imu_tk do.
+     * When true (default), the bias provided to the calibrator by the caller is replaced before
+     * each calibration. When false, it is left untouched.
+     *
+     * @return true if the initial static period gyroscope bias is applied to the calibrator,
+     * false otherwise.
+     */
+    public boolean isInitialGyroscopeBiasUsed() {
+        return initialGyroscopeBiasUsed;
+    }
+
+    /**
+     * Specifies whether the average angular speed measured during the initial static period
+     * is used as the gyroscope bias of the gyroscope calibrator (known bias or initial bias).
+     *
+     * @param initialGyroscopeBiasUsed true to apply the initial static period gyroscope bias to the
+     *                                 calibrator, false to keep the bias provided by the caller.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setInitialGyroscopeBiasUsed(final boolean initialGyroscopeBiasUsed) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        this.initialGyroscopeBiasUsed = initialGyroscopeBiasUsed;
+    }
+
+    /**
      * Gets mapper to convert {@link BodyKinematicsSequence} sequences of {@link StandardDeviationTimedBodyKinematics}
      * into quality scores.
      *
@@ -299,48 +312,6 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
     }
 
     /**
-     * Gets the minimum threshold factor.
-     *
-     * @return minimum threshold factor.
-     */
-    public double getMinThresholdFactor() {
-        return minThresholdFactor;
-    }
-
-    /**
-     * Gets the maximum threshold factor.
-     *
-     * @return maximum threshold factor.
-     */
-    public double getMaxThresholdFactor() {
-        return maxThresholdFactor;
-    }
-
-    /**
-     * Sets a range of threshold factor values to get an optimized
-     * threshold factor value.
-     *
-     * @param minThresholdFactor minimum threshold.
-     * @param maxThresholdFactor maximum threshold.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if either minimum or maximum values are
-     *                                  negative, or if the minimum value is larger
-     *                                  than the maximum one.
-     */
-    public void setThresholdFactorRange(final double minThresholdFactor, final double maxThresholdFactor)
-            throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-        if (minThresholdFactor < 0.0 || maxThresholdFactor < 0.0 || minThresholdFactor >= maxThresholdFactor) {
-            throw new IllegalArgumentException();
-        }
-
-        this.minThresholdFactor = minThresholdFactor;
-        this.maxThresholdFactor = maxThresholdFactor;
-    }
-
-    /**
      * Indicates whether this optimizer is ready to start optimization.
      *
      * @return true if this optimizer is ready, false otherwise.
@@ -348,330 +319,6 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
     @Override
     public boolean isReady() {
         return super.isReady() && calibrator != null && qualityScoreMapper != null;
-    }
-
-    /**
-     * Gets the time interval between input measurements provided to the
-     * {@link #getDataSource()} expressed in seconds (s).
-     *
-     * @return time interval between input measurements.
-     */
-    public double getTimeInterval() {
-        return generator.getTimeInterval();
-    }
-
-    /**
-     * Sets time interval between input measurements provided to the
-     * {@link #getDataSource()} expressed in seconds (s).
-     *
-     * @param timeInterval time interval between input measurements.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is negative.
-     */
-    public void setTimeInterval(final double timeInterval) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setTimeInterval(timeInterval);
-    }
-
-    /**
-     * Gets the time interval between input measurements provided to the
-     * {@link #getDataSource()}.
-     *
-     * @return time interval between input measurements.
-     */
-    public Time getTimeIntervalAsTime() {
-        return generator.getTimeIntervalAsTime();
-    }
-
-    /**
-     * Gets the time interval between input measurements provided to the
-     * {@link #getDataSource()}.
-     *
-     * @param result instance where the time interval will be stored.
-     */
-    public void getTimeIntervalAsTime(final Time result) {
-        generator.getTimeIntervalAsTime(result);
-    }
-
-    /**
-     * Sets time interval between input measurements provided to the
-     * {@link #getDataSource()}.
-     *
-     * @param timeInterval time interval between input measurements.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is negative.
-     */
-    public void setTimeInterval(final Time timeInterval) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setTimeInterval(timeInterval);
-    }
-
-    /**
-     * Gets minimum number of input measurements provided to the
-     * {@link #getDataSource()} required in a static interval to be taken
-     * into account.
-     * Smaller static intervals will be discarded.
-     *
-     * @return a minimum number of input measurements required in a static interval
-     * to be taken into account.
-     */
-    public int getMinStaticSamples() {
-        return generator.getMinStaticSamples();
-    }
-
-    /**
-     * Sets minimum number of input measurements provided to the
-     * {@link #getDataSource()} required in a static interval to be taken
-     * into account.
-     * Smaller static intervals will be discarded.
-     *
-     * @param minStaticSamples a minimum number of input measurements required in
-     *                         a static interval to be taken into account.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is less than 2.
-     */
-    public void setMinStaticSamples(final int minStaticSamples) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setMinStaticSamples(minStaticSamples);
-    }
-
-    /**
-     * Gets maximum number of input measurements provided to the
-     * {@link #getDataSource()} allowed in dynamic intervals.
-     *
-     * @return maximum number of input measurements allowed in dynamic intervals.
-     */
-    public int getMaxDynamicSamples() {
-        return generator.getMaxDynamicSamples();
-    }
-
-    /**
-     * Sets maximum number of input measurements provided to the
-     * {@link #getDataSource()} allowed in dynamic intervals.
-     *
-     * @param maxDynamicSamples maximum number of input measurements allowed in
-     *                          dynamic intervals.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is less than 2.
-     */
-    public void setMaxDynamicSamples(final int maxDynamicSamples) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setMaxDynamicSamples(maxDynamicSamples);
-    }
-
-    /**
-     * Gets length of number of input measurements provided to the
-     * {@link #getDataSource()} to keep within the window being processed
-     * to determine instantaneous accelerometer noise level.
-     *
-     * @return length of input measurements to keep within the window.
-     */
-    public int getWindowSize() {
-        return generator.getWindowSize();
-    }
-
-    /**
-     * Sets length of number of input measurements provided to the
-     * {@link #getDataSource()} to keep within the window being processed
-     * to determine instantaneous noise level.
-     * Window size must always be larger than the allowed minimum value, which is 2
-     * and must have an odd value.
-     *
-     * @param windowSize length of number of samples to keep within the window.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is not valid.
-     */
-    public void setWindowSize(final int windowSize) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setWindowSize(windowSize);
-    }
-
-    /**
-     * Gets number of input measurements provided to the
-     * {@link #getDataSource()} to be processed initially while keeping the sensor
-     * static to find the base noise level when the device is static.
-     *
-     * @return number of samples to be processed initially.
-     */
-    public int getInitialStaticSamples() {
-        return generator.getInitialStaticSamples();
-    }
-
-    /**
-     * Sets number of input parameters provided to the {@link #getDataSource()}
-     * to be processed initially while keeping the sensor static to
-     * find the base noise level when the device is static.
-     *
-     * @param initialStaticSamples number of samples ot be processed initially.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is less than
-     *                                  {@link TriadStaticIntervalDetector#MINIMUM_INITIAL_STATIC_SAMPLES}.
-     */
-    public void setInitialStaticSamples(final int initialStaticSamples) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setInitialStaticSamples(initialStaticSamples);
-    }
-
-    /**
-     * Gets factor to determine that a sudden movement has occurred during
-     * initialization if instantaneous noise level exceeds accumulated noise
-     * level by this factor amount.
-     * This factor is unit-less.
-     *
-     * @return factor to determine that a sudden movement has occurred.
-     */
-    public double getInstantaneousNoiseLevelFactor() {
-        return generator.getInstantaneousNoiseLevelFactor();
-    }
-
-    /**
-     * Sets factor to determine that a sudden movement has occurred during
-     * initialization if instantaneous noise level exceeds accumulated noise
-     * level by this factor amount.
-     * This factor is unit-less.
-     *
-     * @param instantaneousNoiseLevelFactor factor to determine that a sudden
-     *                                      movement has occurred during
-     *                                      initialization.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is zero or negative.
-     */
-    public void setInstantaneousNoiseLevelFactor(final double instantaneousNoiseLevelFactor) throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setInstantaneousNoiseLevelFactor(instantaneousNoiseLevelFactor);
-    }
-
-    /**
-     * Gets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     * This threshold is expressed in meters per squared second (m/s^2).
-     *
-     * @return overall absolute threshold to determine whether there has been
-     * excessive motion.
-     */
-    public double getBaseNoiseLevelAbsoluteThreshold() {
-        return generator.getBaseNoiseLevelAbsoluteThreshold();
-    }
-
-    /**
-     * Sets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     * This threshold is expressed in meters per squared second (m/s^2).
-     *
-     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
-     *                                        determine whether there has been
-     *                                        excessive motion.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is zero or negative.
-     */
-    public void setBaseNoiseLevelAbsoluteThreshold(final double baseNoiseLevelAbsoluteThreshold)
-            throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);
-    }
-
-    /**
-     * Gets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     *
-     * @return overall absolute threshold to determine whether there has been
-     * excessive motion.
-     */
-    public Acceleration getBaseNoiseLevelAbsoluteThresholdAsMeasurement() {
-        return generator.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-    }
-
-    /**
-     * Gets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     *
-     * @param result instance where the result will be stored.
-     */
-    public void getBaseNoiseLevelAbsoluteThresholdAsMeasurement(final Acceleration result) {
-        generator.getBaseNoiseLevelAbsoluteThresholdAsMeasurement(result);
-    }
-
-    /**
-     * Sets the overall absolute threshold to determine whether there has been
-     * excessive motion during the whole initialization phase.
-     *
-     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
-     *                                        determine whether there has been
-     *                                        excessive motion.
-     * @throws LockedException          if optimizer is already running.
-     * @throws IllegalArgumentException if provided value is zero or negative.
-     */
-    public void setBaseNoiseLevelAbsoluteThreshold(final Acceleration baseNoiseLevelAbsoluteThreshold)
-            throws LockedException {
-        if (running) {
-            throw new LockedException();
-        }
-
-        generator.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);
-    }
-
-    /**
-     * Gets accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found expressed in
-     * meters per squared second (m/s^2).
-     * This is equal to the standard deviation of the accelerometer measurements
-     * during the initialization phase.
-     *
-     * @return accelerometer base noise level of the best solution that has been
-     * found.
-     */
-    public double getAccelerometerBaseNoiseLevel() {
-        return baseNoiseLevel;
-    }
-
-    /**
-     * Gets accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found.
-     * This is equal to the standard deviation of the accelerometer measurements
-     * during the initialization phase.
-     *
-     * @return accelerometer base noise level of the best solution that has been
-     * found.
-     */
-    public Acceleration getAccelerometerBaseNoiseLevelAsMeasurement() {
-        return createMeasurement(baseNoiseLevel, getDefaultUnit());
-    }
-
-    /**
-     * Gets accelerometer base noise level that has been detected during
-     * initialization of the best solution that has been found.
-     * This is equal to the standard deviation of the accelerometer measurements
-     * during the initialization phase.
-     *
-     * @param result instance where the result will be stored.
-     */
-    public void getAccelerometerBaseNoiseLevelAsMeasurement(final Acceleration result) {
-        result.setValue(baseNoiseLevel);
-        result.setUnit(getDefaultUnit());
     }
 
     /**
@@ -686,68 +333,13 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
 
     /**
      * Gets gyroscope base noise level root PSD (Power Spectral Density)
-     * expressed in (rad * s^-0.5)
+     * expressed in (rad * s^-0.5).
      *
      * @return gyroscope base noise level root PSD.
      */
     @Override
     public double getGyroscopeBaseNoiseLevelRootPsd() {
         return angularSpeedNoiseRootPsd;
-    }
-
-    /**
-     * Gets accelerometer base noise level PSD (Power Spectral Density)
-     * expressed in (m^2 * s^-3).
-     *
-     * @return accelerometer base noise level PSD.
-     */
-    public double getAccelerometerBaseNoiseLevelPsd() {
-        return baseNoiseLevel * baseNoiseLevel * getTimeInterval();
-    }
-
-    /**
-     * Gets accelerometer base noise level root PSD (Power Spectral Density)
-     * expressed in (m * s^-1.5).
-     *
-     * @return accelerometer base noise level root PSD.
-     */
-    @Override
-    public double getAccelerometerBaseNoiseLevelRootPsd() {
-        return baseNoiseLevel * Math.sqrt(getTimeInterval());
-    }
-
-    /**
-     * Gets the threshold to determine static/dynamic period changes expressed in
-     * meters per squared second (m/s^2) for the best calibration solution that
-     * has been found.
-     *
-     * @return threshold to determine static/dynamic period changes for the best
-     * solution.
-     */
-    public double getThreshold() {
-        return threshold;
-    }
-
-    /**
-     * Gets the threshold to determine static/dynamic period changes for the best
-     * calibration solution that has been found.
-     *
-     * @return threshold to determine static/dynamic period changes for the best
-     * solution.
-     */
-    public Acceleration getThresholdAsMeasurement() {
-        return createMeasurement(threshold, getDefaultUnit());
-    }
-
-    /**
-     * Get the threshold to determine static/dynamic period changes for the best
-     * calibration solution that has been found.
-     *
-     * @param result instance where the result will be stored.
-     */
-    public void getThresholdAsMeasurement(final Acceleration result) {
-        result.setValue(threshold);
-        result.setUnit(getDefaultUnit());
     }
 
     /**
@@ -801,7 +393,7 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
      */
     @Override
     public double[] getEstimatedBiases() {
-        return estimatedBiases;
+        return estimatedBiases != null ? estimatedBiases.clone() : null;
     }
 
     /**
@@ -847,7 +439,7 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
      */
     @Override
     public Matrix getEstimatedMg() {
-        return estimatedMg;
+        return estimatedMg != null ? new Matrix(estimatedMg) : null;
     }
 
     /**
@@ -858,7 +450,7 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
      */
     @Override
     public Matrix getEstimatedGg() {
-        return estimatedGg;
+        return estimatedGg != null ? new Matrix(estimatedGg) : null;
     }
 
     /**
@@ -873,6 +465,7 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
      * @throws NotReadyException                                 if the calibrator is not ready.
      * @throws IntervalDetectorThresholdFactorOptimizerException interval detection failed.
      */
+    @Override
     protected double evaluateForThresholdFactor(final double thresholdFactor) throws LockedException,
             CalibrationException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException {
         if (sequences == null) {
@@ -881,20 +474,7 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
             sequences.clear();
         }
 
-        generator.reset();
-        generator.setThresholdFactor(thresholdFactor);
-
-        var count = dataSource.count();
-        var failed = false;
-        for (var i = 0; i < count; i++) {
-            final var bodyKinematics = dataSource.getAt(i);
-            if (!generator.process(bodyKinematics)) {
-                failed = true;
-                break;
-            }
-        }
-
-        if (failed || generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+        if (!generateMeasurements(thresholdFactor)) {
             // interval detection failed
             return Double.MAX_VALUE;
         }
@@ -925,6 +505,8 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
             cal.setQualityScores(qualityScores);
         }
 
+        applyInitialGyroscopeBias();
+
         calibrator.calibrate();
 
         final var mse = calibrator.getEstimatedMse();
@@ -935,6 +517,29 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
     }
 
     /**
+     * Applies the average angular speed measured by the generator during the initial static period
+     * as the bias of the gyroscope calibrator, if enabled and supported by the calibrator.
+     *
+     * @throws LockedException if the calibrator is busy.
+     */
+    private void applyInitialGyroscopeBias() throws LockedException {
+        if (!initialGyroscopeBiasUsed) {
+            return;
+        }
+
+        final var bias = generator.getInitialAvgAngularSpeedTriad().getValuesAsArray();
+        if (calibrator instanceof KnownBiasGyroscopeCalibrator knownBiasCalibrator) {
+            knownBiasCalibrator.setBias(bias);
+        } else if (calibrator instanceof EasyGyroscopeCalibrator easyCalibrator) {
+            easyCalibrator.setInitialBias(bias);
+        } else if (calibrator instanceof RobustEasyGyroscopeCalibrator robustEasyCalibrator) {
+            robustEasyCalibrator.setInitialBias(bias);
+        } else if (calibrator instanceof UnknownBiasNonLinearGyroscopeCalibrator unknownBiasCalibrator) {
+            unknownBiasCalibrator.setInitialBias(bias);
+        }
+    }
+
+    /**
      * Initializes gyroscope measurement generator to convert timed body kinematics
      * measurements after interval detection into measurements used for
      * gyroscope calibration.
@@ -942,58 +547,73 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
     private void initialize() {
         final var generatorListener = new GyroscopeMeasurementsGeneratorListener() {
             @Override
-            public void onInitializationStarted(final GyroscopeMeasurementsGenerator generator) {
+            public void onInitializationStarted(final GyroscopeMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
             public void onInitializationCompleted(
-                    final GyroscopeMeasurementsGenerator generator,
-                    final double baseNoiseLevel) {
+                    final GyroscopeMeasurementsGenerator measurementsGenerator,
+                    final double noiseLevel) {
                 // not needed
             }
 
             @Override
             public void onError(
-                    final GyroscopeMeasurementsGenerator generator,
+                    final GyroscopeMeasurementsGenerator measurementsGenerator,
                     final TriadStaticIntervalDetector.ErrorReason reason) {
                 // not needed
             }
 
             @Override
-            public void onStaticIntervalDetected(final GyroscopeMeasurementsGenerator generator) {
+            public void onStaticIntervalDetected(final GyroscopeMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
-            public void onDynamicIntervalDetected(final GyroscopeMeasurementsGenerator generator) {
+            public void onDynamicIntervalDetected(final GyroscopeMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
-            public void onStaticIntervalSkipped(final GyroscopeMeasurementsGenerator generator) {
+            public void onStaticIntervalSkipped(final GyroscopeMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
-            public void onDynamicIntervalSkipped(final GyroscopeMeasurementsGenerator generator) {
+            public void onDynamicIntervalSkipped(final GyroscopeMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
 
             @Override
             public void onGeneratedMeasurement(
-                    final GyroscopeMeasurementsGenerator generator,
+                    final GyroscopeMeasurementsGenerator measurementsGenerator,
                     final BodyKinematicsSequence<StandardDeviationTimedBodyKinematics> sequence) {
                 sequences.add(sequence);
             }
 
             @Override
-            public void onReset(final GyroscopeMeasurementsGenerator generator) {
+            public void onReset(final GyroscopeMeasurementsGenerator measurementsGenerator) {
                 // not needed
             }
         };
 
         generator = new GyroscopeMeasurementsGenerator(generatorListener);
+        setMeasurementsGeneratorAdapter(new DefaultMeasurementsGeneratorAdapter<>(generator));
+    }
+
+    /**
+     * Resets any result kept by a previous optimization, so that a failed
+     * optimization never exposes stale values.
+     */
+    @Override
+    protected void resetResults() {
+        super.resetResults();
+        angularSpeedNoiseRootPsd = 0.0;
+        estimatedCovariance = null;
+        estimatedBiases = null;
+        estimatedMg = null;
+        estimatedGg = null;
     }
 
     /**
@@ -1003,12 +623,9 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
      * @param thresholdFactor threshold factor to be kept.
      */
     private void keepBestResult(final double mse, final double thresholdFactor) {
-        minMse = mse;
-        optimalThresholdFactor = thresholdFactor;
+        keepBestThresholdFactor(mse, thresholdFactor);
 
         angularSpeedNoiseRootPsd = generator.getGyroscopeBaseNoiseLevelRootPsd();
-        baseNoiseLevel = generator.getAccelerometerBaseNoiseLevel();
-        threshold = generator.getThreshold();
 
         if (estimatedCovariance == null) {
             estimatedCovariance = new Matrix(calibrator.getEstimatedCovariance());
@@ -1027,29 +644,9 @@ public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
         }
         if (calibrator instanceof UnknownBiasGyroscopeCalibrator unknownBiasGyroscopeCalibrator) {
             estimatedBiases = unknownBiasGyroscopeCalibrator.getEstimatedBiases();
-        } else if (calibrator instanceof KnownBiasAccelerometerCalibrator knownBiasAccelerometerCalibrator) {
-            estimatedBiases = knownBiasAccelerometerCalibrator.getBias();
+        } else if (calibrator instanceof KnownBiasGyroscopeCalibrator knownBiasGyroscopeCalibrator) {
+            estimatedBiases = knownBiasGyroscopeCalibrator.getBias();
         }
     }
 
-    /**
-     * Creates an acceleration instance using the provided value and unit.
-     *
-     * @param value value of measurement.
-     * @param unit  unit of value.
-     * @return created acceleration.
-     */
-    private Acceleration createMeasurement(final double value, final AccelerationUnit unit) {
-        return new Acceleration(value, unit);
-    }
-
-    /**
-     * Gets the default unit for acceleration, which is meters per
-     * squared second (m/s^2).
-     *
-     * @return default unit for acceleration.
-     */
-    private AccelerationUnit getDefaultUnit() {
-        return AccelerationUnit.METERS_PER_SQUARED_SECOND;
-    }
 }

@@ -17,16 +17,22 @@ package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
 
 import com.irurueta.navigation.LockedException;
 import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.calibration.AccelerometerNoiseRootPsdSource;
+import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+import com.irurueta.units.Acceleration;
+import com.irurueta.units.AccelerationUnit;
+import com.irurueta.units.Time;
 
 /**
- * Optimizes the threshold factor for interval detection of accelerometer data based
+ * Optimizes the threshold factor for interval detection of accelerometer, gyroscope and/or magnetometer data based
  * on results of accelerometers, gyroscopes or magnetometers calibration.
  *
  * @param <T> type of data to be used as input for this optimizer.
  * @param <S> type of data source for this optimizer.
  */
 public abstract class IntervalDetectorThresholdFactorOptimizer<T,
-        S extends IntervalDetectorThresholdFactorOptimizerDataSource<T>> {
+        S extends IntervalDetectorThresholdFactorOptimizerDataSource<T>> implements AccelerometerNoiseRootPsdSource {
 
     /**
      * Default amount of progress variation before notifying a change in optimization progress.
@@ -43,6 +49,28 @@ public abstract class IntervalDetectorThresholdFactorOptimizer<T,
      * Maximum allowed value for progress delta.
      */
     public static final float MAX_PROGRESS_DELTA = 1.0f;
+
+    /**
+     * Default minimum threshold factor.
+     * Like imu_tk {@code th_mult} sweep, it is expressed in terms of the variance norm statistic of
+     * {@code TriadStaticIntervalDetector} (1.12.1). Values for earlier versions (standard deviation norm
+     * statistic) correspond roughly to {@code k^2}.
+     */
+    public static final double DEFAULT_MIN_THRESHOLD_FACTOR = 2.0;
+
+    /**
+     * Default maximum threshold factor.
+     * Like imu_tk {@code th_mult} sweep, it is expressed in terms of the variance norm statistic of
+     * {@code TriadStaticIntervalDetector} (1.12.1). Values for earlier versions (standard deviation norm
+     * statistic) correspond roughly to {@code k^2}.
+     */
+    public static final double DEFAULT_MAX_THRESHOLD_FACTOR = 10.0;
+
+    /**
+     * Tolerance, relative to the step, used to decide whether the threshold factor range is a
+     * multiple of the step of an exhaustive search.
+     */
+    private static final double EXHAUSTIVE_STEP_TOLERANCE = 1e-9;
 
     /**
      * Retrieves data for this optimizer.
@@ -83,6 +111,45 @@ public abstract class IntervalDetectorThresholdFactorOptimizer<T,
      * Previously notified progress of optimization.
      */
     protected float previousProgress;
+
+    /**
+     * Minimum threshold factor.
+     */
+    protected double minThresholdFactor = DEFAULT_MIN_THRESHOLD_FACTOR;
+
+    /**
+     * Maximum threshold factor.
+     */
+    protected double maxThresholdFactor = DEFAULT_MAX_THRESHOLD_FACTOR;
+
+    /**
+     * Gives access to the measurements generator used to detect intervals.
+     */
+    private MeasurementsGeneratorAdapter<T> generatorAdapter;
+
+    /**
+     * Accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found expressed in
+     * (m/s^2)^2.
+     * This is the variance-based noise level of the accelerometer measurements
+     * during the initialization phase (the norm of the per-axis variances).
+     */
+    private double baseNoiseLevel;
+
+    /**
+     * Accelerometer base noise level root PSD (Power Spectral Density) expressed
+     * in (m * s^-1.5) of the best solution that has been found.
+     * This is computed from the standard deviation norm of the initialization
+     * period, not from the variance-based base noise level.
+     */
+    private double baseNoiseLevelRootPsd;
+
+    /**
+     * Threshold to determine static/dynamic period changes expressed in
+     * (m/s^2)^2 for the best calibration solution that has been found.
+     * The threshold is variance-based (base noise level times threshold factor).
+     */
+    private double threshold;
 
     /**
      * Constructor.
@@ -213,8 +280,435 @@ public abstract class IntervalDetectorThresholdFactorOptimizer<T,
     }
 
     /**
+     * Gets the minimum threshold factor.
+     *
+     * @return minimum threshold factor.
+     */
+    public double getMinThresholdFactor() {
+        return minThresholdFactor;
+    }
+
+    /**
+     * Gets the maximum threshold factor.
+     *
+     * @return maximum threshold factor.
+     */
+    public double getMaxThresholdFactor() {
+        return maxThresholdFactor;
+    }
+
+    /**
+     * Sets a range of threshold factor values to get an optimized
+     * threshold factor value.
+     *
+     * @param minFactor minimum threshold.
+     * @param maxFactor maximum threshold.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if either minimum or maximum values are
+     *                                  negative, or if the minimum value is larger
+     *                                  than the maximum one.
+     */
+    public void setThresholdFactorRange(final double minFactor, final double maxFactor)
+            throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+        if (minFactor < 0.0 || maxFactor < 0.0 || minFactor >= maxFactor) {
+            throw new IllegalArgumentException();
+        }
+
+        this.minThresholdFactor = minFactor;
+        this.maxThresholdFactor = maxFactor;
+    }
+
+    /**
+     * Gets the time interval between input measurements provided to the
+     * {@link #getDataSource()} expressed in seconds (s).
+     *
+     * @return time interval between input measurements.
+     */
+    public double getTimeInterval() {
+        return generatorAdapter.getTimeInterval();
+    }
+
+    /**
+     * Sets time interval between input measurements provided to the
+     * {@link #getDataSource()} expressed in seconds (s).
+     *
+     * @param timeInterval time interval between input measurements.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is negative.
+     */
+    public void setTimeInterval(final double timeInterval) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setTimeInterval(timeInterval);
+    }
+
+    /**
+     * Gets the time interval between input measurements provided to the
+     * {@link #getDataSource()}.
+     *
+     * @return time interval between input measurements.
+     */
+    public Time getTimeIntervalAsTime() {
+        return generatorAdapter.getTimeIntervalAsTime();
+    }
+
+    /**
+     * Gets the time interval between input measurements provided to the
+     * {@link #getDataSource()}.
+     *
+     * @param result instance where the time interval will be stored.
+     */
+    public void getTimeIntervalAsTime(final Time result) {
+        generatorAdapter.getTimeIntervalAsTime(result);
+    }
+
+    /**
+     * Sets time interval between input measurements provided to the
+     * {@link #getDataSource()}.
+     *
+     * @param timeInterval time interval between input measurements.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is negative.
+     */
+    public void setTimeInterval(final Time timeInterval) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setTimeInterval(timeInterval);
+    }
+
+    /**
+     * Gets minimum number of input measurements provided to the
+     * {@link #getDataSource()} required in a static interval to be taken
+     * into account.
+     * Smaller static intervals will be discarded.
+     *
+     * @return a minimum number of input measurements required in a static interval
+     * to be taken into account.
+     */
+    public int getMinStaticSamples() {
+        return generatorAdapter.getMinStaticSamples();
+    }
+
+    /**
+     * Sets minimum number of input measurements provided to the
+     * {@link #getDataSource()} required in a static interval to be taken
+     * into account.
+     * Smaller static intervals will be discarded.
+     *
+     * @param minStaticSamples a minimum number of input measurements required in
+     *                         a static interval to be taken into account.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is less than 2.
+     */
+    public void setMinStaticSamples(final int minStaticSamples) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setMinStaticSamples(minStaticSamples);
+    }
+
+    /**
+     * Gets maximum number of input measurements provided to the
+     * {@link #getDataSource()} allowed in dynamic intervals.
+     *
+     * @return maximum number of input measurements allowed in dynamic intervals.
+     */
+    public int getMaxDynamicSamples() {
+        return generatorAdapter.getMaxDynamicSamples();
+    }
+
+    /**
+     * Sets maximum number of input measurements provided to the
+     * {@link #getDataSource()} allowed in dynamic intervals.
+     *
+     * @param maxDynamicSamples maximum number of input measurements allowed in
+     *                          dynamic intervals.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is less than 2.
+     */
+    public void setMaxDynamicSamples(final int maxDynamicSamples) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setMaxDynamicSamples(maxDynamicSamples);
+    }
+
+    /**
+     * Gets length of number of input measurements provided to the
+     * {@link #getDataSource()} to keep within the window being processed
+     * to determine instantaneous accelerometer noise level.
+     *
+     * @return length of input measurements to keep within the window.
+     */
+    public int getWindowSize() {
+        return generatorAdapter.getWindowSize();
+    }
+
+    /**
+     * Sets length of number of input measurements provided to the
+     * {@link #getDataSource()} to keep within the window being processed
+     * to determine instantaneous noise level.
+     * Window size must always be larger than the allowed minimum value, which is 2
+     * and must have an odd value.
+     *
+     * @param windowSize length of number of samples to keep within the window.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is not valid.
+     */
+    public void setWindowSize(final int windowSize) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setWindowSize(windowSize);
+    }
+
+    /**
+     * Gets number of input measurements provided to the
+     * {@link #getDataSource()} to be processed initially while keeping the sensor
+     * static to find the base noise level when the device is static.
+     *
+     * @return number of samples to be processed initially.
+     */
+    public int getInitialStaticSamples() {
+        return generatorAdapter.getInitialStaticSamples();
+    }
+
+    /**
+     * Sets number of input parameters provided to the {@link #getDataSource()}
+     * to be processed initially while keeping the sensor static to
+     * find the base noise level when the device is static.
+     *
+     * @param initialStaticSamples number of samples ot be processed initially.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is less than
+     *                                  {@link TriadStaticIntervalDetector#MINIMUM_INITIAL_STATIC_SAMPLES}.
+     */
+    public void setInitialStaticSamples(final int initialStaticSamples) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setInitialStaticSamples(initialStaticSamples);
+    }
+
+    /**
+     * Gets factor to determine that a sudden movement has occurred during
+     * initialization if instantaneous noise level exceeds accumulated noise
+     * level by this factor amount.
+     * This factor is unit-less.
+     *
+     * @return factor to determine that a sudden movement has occurred.
+     */
+    public double getInstantaneousNoiseLevelFactor() {
+        return generatorAdapter.getInstantaneousNoiseLevelFactor();
+    }
+
+    /**
+     * Sets factor to determine that a sudden movement has occurred during
+     * initialization if instantaneous noise level exceeds accumulated noise
+     * level by this factor amount.
+     * This factor is unit-less.
+     *
+     * @param instantaneousNoiseLevelFactor factor to determine that a sudden
+     *                                      movement has occurred during
+     *                                      initialization.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setInstantaneousNoiseLevelFactor(final double instantaneousNoiseLevelFactor) throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setInstantaneousNoiseLevelFactor(instantaneousNoiseLevelFactor);
+    }
+
+    /**
+     * Gets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     * This threshold is expressed in meters per squared second (m/s^2).
+     *
+     * @return overall absolute threshold to determine whether there has been
+     * excessive motion.
+     */
+    public double getBaseNoiseLevelAbsoluteThreshold() {
+        return generatorAdapter.getBaseNoiseLevelAbsoluteThreshold();
+    }
+
+    /**
+     * Sets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     * This threshold is expressed in meters per squared second (m/s^2).
+     *
+     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
+     *                                        determine whether there has been
+     *                                        excessive motion.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setBaseNoiseLevelAbsoluteThreshold(final double baseNoiseLevelAbsoluteThreshold)
+            throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);
+    }
+
+    /**
+     * Gets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     *
+     * @return overall absolute threshold to determine whether there has been
+     * excessive motion.
+     */
+    public Acceleration getBaseNoiseLevelAbsoluteThresholdAsMeasurement() {
+        return generatorAdapter.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
+    }
+
+    /**
+     * Gets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     *
+     * @param result instance where the result will be stored.
+     */
+    public void getBaseNoiseLevelAbsoluteThresholdAsMeasurement(final Acceleration result) {
+        generatorAdapter.getBaseNoiseLevelAbsoluteThresholdAsMeasurement(result);
+    }
+
+    /**
+     * Sets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     *
+     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
+     *                                        determine whether there has been
+     *                                        excessive motion.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setBaseNoiseLevelAbsoluteThreshold(final Acceleration baseNoiseLevelAbsoluteThreshold)
+            throws LockedException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        generatorAdapter.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);
+    }
+
+    /**
+     * Gets accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found expressed in
+     * (m/s^2)^2.
+     * This is the variance-based noise level of the accelerometer measurements
+     * during the initialization phase (the norm of the per-axis variances).
+     *
+     * @return accelerometer base noise level of the best solution that has been
+     * found.
+     */
+    public double getAccelerometerBaseNoiseLevel() {
+        return baseNoiseLevel;
+    }
+
+    /**
+     * Gets accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found.
+     * The returned measurement is the square root of the variance-based base
+     * noise level, so that it is expressed in acceleration units.
+     *
+     * @return accelerometer base noise level of the best solution that has been
+     * found.
+     */
+    public Acceleration getAccelerometerBaseNoiseLevelAsMeasurement() {
+        return createMeasurement(Math.sqrt(baseNoiseLevel), getDefaultUnit());
+    }
+
+    /**
+     * Gets accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found.
+     * The returned measurement is the square root of the variance-based base
+     * noise level, so that it is expressed in acceleration units.
+     *
+     * @param result instance where the result will be stored.
+     */
+    public void getAccelerometerBaseNoiseLevelAsMeasurement(final Acceleration result) {
+        result.setValue(Math.sqrt(baseNoiseLevel));
+        result.setUnit(getDefaultUnit());
+    }
+
+    /**
+     * Gets accelerometer base noise level PSD (Power Spectral Density)
+     * expressed in (m^2 * s^-3) of the best solution that has been found.
+     *
+     * @return accelerometer base noise level PSD of the best solution that has
+     * been found.
+     */
+    public double getAccelerometerBaseNoiseLevelPsd() {
+        return baseNoiseLevelRootPsd * baseNoiseLevelRootPsd;
+    }
+
+    /**
+     * Gets accelerometer base noise level root PSD (Power Spectral Density)
+     * expressed in (m * s^-1.5) of the best solution that has been found.
+     *
+     * @return accelerometer base noise level root PSD of the best solution that has
+     * been found.
+     */
+    @Override
+    public double getAccelerometerBaseNoiseLevelRootPsd() {
+        return baseNoiseLevelRootPsd;
+    }
+
+    /**
+     * Gets the threshold to determine static/dynamic period changes expressed in
+     * (m/s^2)^2 for the best calibration solution that has been found.
+     * The threshold is variance-based (base noise level times threshold factor).
+     *
+     * @return threshold to determine static/dynamic period changes for the best
+     * solution.
+     */
+    public double getThreshold() {
+        return threshold;
+    }
+
+    /**
+     * Gets the threshold to determine static/dynamic period changes for the best
+     * calibration solution that has been found.
+     * The returned measurement is the square root of the variance-based
+     * threshold, so that it is expressed in acceleration units.
+     *
+     * @return threshold to determine static/dynamic period changes for the best
+     * solution.
+     */
+    public Acceleration getThresholdAsMeasurement() {
+        return createMeasurement(Math.sqrt(threshold), getDefaultUnit());
+    }
+
+    /**
+     * Get the threshold to determine static/dynamic period changes for the best
+     * calibration solution that has been found.
+     * The returned measurement is the square root of the variance-based
+     * threshold, so that it is expressed in acceleration units.
+     *
+     * @param result instance where the result will be stored.
+     */
+    public void getThresholdAsMeasurement(final Acceleration result) {
+        result.setValue(Math.sqrt(threshold));
+        result.setUnit(getDefaultUnit());
+    }
+
+    /**
      * Optimizes the threshold factor for a static interval detector or measurement
-     * generator to minimize MSE (Minimum Squared Error) of estimated
+     * generator to minimize MSE (Mean Square Error) of estimated
      * calibration parameters.
      *
      * @return optimized threshold factor.
@@ -239,10 +733,221 @@ public abstract class IntervalDetectorThresholdFactorOptimizer<T,
     }
 
     /**
+     * Notifies that optimization progress has reached 100%, unless full progress has already been notified.
+     * This guarantees that listeners receive at least one progress change per successful optimization,
+     * regardless of the configured progress delta or the number of iterations that were needed.
+     */
+    protected void notifyProgressCompleted() {
+        if (listener != null && previousProgress < 1.0f) {
+            progress = 1.0f;
+            previousProgress = 1.0f;
+            listener.onOptimizeProgressChange(this, 1.0f);
+        }
+    }
+
+    /**
+     * Computes the number of threshold factor values that an exhaustive search evaluates
+     * within the provided range using the provided step.
+     * Evaluated values are {@code min + i * step} for every value not exceeding the maximum,
+     * plus the maximum itself when the range is not a multiple of the step, so that both
+     * limits of the range are always evaluated.
+     * The i-th evaluated value must be computed as {@code Math.min(max, min + i * step)}.
+     *
+     * @param minThresholdFactor  minimum threshold factor.
+     * @param maxThresholdFactor  maximum threshold factor.
+     * @param thresholdFactorStep step between consecutive threshold factors.
+     * @return number of threshold factor values to evaluate (at least 1).
+     * @throws IntervalDetectorThresholdFactorOptimizerException if the step is so small for
+     *                                                           the range that the number of
+     *                                                           values cannot be represented.
+     */
+    protected static int computeExhaustiveCount(
+            final double minThresholdFactor, final double maxThresholdFactor, final double thresholdFactorStep)
+            throws IntervalDetectorThresholdFactorOptimizerException {
+        final var ratio = (maxThresholdFactor - minThresholdFactor) / thresholdFactorStep;
+        if (!(ratio < Integer.MAX_VALUE - 2)) {
+            // too many values (or not a number)
+            throw new IntervalDetectorThresholdFactorOptimizerException();
+        }
+        if (ratio <= 0.0) {
+            return 1;
+        }
+
+        // whole steps fitting within the range (tolerance avoids losing the last step because of
+        // floating-point error when the range is a multiple of the step)
+        final var steps = Math.floor(ratio + EXHAUSTIVE_STEP_TOLERANCE);
+        // when the range is not a multiple of the step, the maximum is evaluated as an extra value
+        final var extra = ratio - steps > EXHAUSTIVE_STEP_TOLERANCE ? 1 : 0;
+        return (int) steps + 1 + extra;
+    }
+
+    /**
      * Initializes progress values.
      */
     protected void initProgress() {
         previousProgress = 0.0f;
         progress = 0.0f;
+    }
+
+    /**
+     * Evaluates calibration Mean Square Error (MSE) for the provided threshold factor.
+     *
+     * @param thresholdFactor threshold factor to be used for interval detection
+     *                        and measurement generation to be used for
+     *                        calibration.
+     * @return calibration MSE.
+     * @throws LockedException                                   if the generator is busy.
+     * @throws CalibrationException                              if calibration fails.
+     * @throws NotReadyException                                 if the calibrator is not ready.
+     * @throws IntervalDetectorThresholdFactorOptimizerException interval detection failed.
+     */
+    protected abstract double evaluateForThresholdFactor(double thresholdFactor) throws LockedException,
+            CalibrationException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException;
+
+    /**
+     * Sets the adapter giving access to the measurements generator used to detect intervals.
+     *
+     * @param adapter adapter of the measurements generator.
+     */
+    protected void setMeasurementsGeneratorAdapter(final MeasurementsGeneratorAdapter<T> adapter) {
+        generatorAdapter = adapter;
+    }
+
+    /**
+     * Detects static and dynamic intervals on the data provided by the data source using the
+     * provided threshold factor, so that the measurements generator generates the measurements
+     * to be used for calibration.
+     *
+     * @param thresholdFactor threshold factor to be used for interval detection.
+     * @return true if interval detection succeeded, false otherwise.
+     * @throws LockedException if the generator is busy.
+     */
+    protected boolean generateMeasurements(final double thresholdFactor) throws LockedException {
+        generatorAdapter.reset();
+        generatorAdapter.setThresholdFactor(thresholdFactor);
+
+        final var count = dataSource.count();
+        for (var i = 0; i < count; i++) {
+            if (!generatorAdapter.process(dataSource.getAt(i))) {
+                return false;
+            }
+        }
+
+        return generatorAdapter.getStatus() != TriadStaticIntervalDetector.Status.FAILED;
+    }
+
+    /**
+     * Resets any result kept by a previous optimization, so that a failed
+     * optimization never exposes stale values.
+     */
+    protected void resetResults() {
+        optimalThresholdFactor = 0.0;
+        minMse = Double.MAX_VALUE;
+        baseNoiseLevel = 0.0;
+        baseNoiseLevelRootPsd = 0.0;
+        threshold = 0.0;
+    }
+
+    /**
+     * Keeps the threshold factor, MSE and interval detection results of the best
+     * calibration solution found so far.
+     *
+     * @param mse             Estimated Mean Square Error during calibration.
+     * @param thresholdFactor threshold factor to be kept.
+     */
+    protected void keepBestThresholdFactor(final double mse, final double thresholdFactor) {
+        minMse = mse;
+        optimalThresholdFactor = thresholdFactor;
+
+        baseNoiseLevel = generatorAdapter.getAccelerometerBaseNoiseLevel();
+        baseNoiseLevelRootPsd = generatorAdapter.getAccelerometerBaseNoiseLevelRootPsd();
+        threshold = generatorAdapter.getThreshold();
+    }
+
+    /**
+     * Optimizes the threshold factor by exhaustively evaluating every threshold factor
+     * between the minimum and maximum threshold factors using the provided step.
+     *
+     * @param thresholdFactorStep step to make exhaustive search of threshold values.
+     * @return optimized threshold factor.
+     * @throws NotReadyException                                 if this optimizer is not ready to start optimization.
+     * @throws LockedException                                   if optimizer is already running.
+     * @throws IntervalDetectorThresholdFactorOptimizerException if optimization fails for
+     *                                                           some reason, or if no threshold
+     *                                                           factor produced a valid calibration
+     *                                                           result (in which case no result is kept).
+     */
+    protected double optimizeExhaustively(final double thresholdFactorStep) throws NotReadyException,
+            LockedException, IntervalDetectorThresholdFactorOptimizerException {
+        if (running) {
+            throw new LockedException();
+        }
+
+        if (!isReady()) {
+            throw new NotReadyException();
+        }
+
+        var hasResult = false;
+        resetResults();
+        try {
+            running = true;
+
+            initProgress();
+            final var count = computeExhaustiveCount(minThresholdFactor, maxThresholdFactor, thresholdFactorStep);
+            final var progressStep = 1.0f / count;
+
+            if (listener != null) {
+                listener.onOptimizeStart(this);
+            }
+
+            for (var i = 0; i < count; i++) {
+                final var thresholdFactor = Math.min(maxThresholdFactor,
+                        minThresholdFactor + i * thresholdFactorStep);
+                try {
+                    if (evaluateForThresholdFactor(thresholdFactor) < Double.MAX_VALUE) {
+                        hasResult = true;
+                    }
+                } catch (final Exception ignore) {
+                    // when an error occurs, skip to the next iteration
+                }
+
+                progress += progressStep;
+                checkAndNotifyProgress();
+            }
+
+            if (!hasResult) {
+                throw new IntervalDetectorThresholdFactorOptimizerException();
+            }
+
+            if (listener != null) {
+                listener.onOptimizeEnd(this);
+            }
+
+        } finally {
+            running = false;
+        }
+
+        return optimalThresholdFactor;
+    }
+
+    /**
+     * Creates an acceleration instance using the provided value and unit.
+     *
+     * @param value value of measurement.
+     * @param unit  unit of value.
+     * @return created acceleration.
+     */
+    private Acceleration createMeasurement(final double value, final AccelerationUnit unit) {
+        return new Acceleration(value, unit);
+    }
+
+    /**
+     * Gets the default unit for acceleration, which is meters per
+     * squared second (m/s^2).
+     *
+     * @return default unit for acceleration.
+     */
+    private AccelerationUnit getDefaultUnit() {
+        return AccelerationUnit.METERS_PER_SQUARED_SECOND;
     }
 }

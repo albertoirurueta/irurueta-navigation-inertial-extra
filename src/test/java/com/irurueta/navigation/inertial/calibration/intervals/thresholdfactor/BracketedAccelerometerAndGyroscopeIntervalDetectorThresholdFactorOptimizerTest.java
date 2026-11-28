@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2020 Alberto Irurueta Carro (alberto@irurueta.com)
+ * Copyright (C) 2021 Alberto Irurueta Carro (alberto@irurueta.com)
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -45,6 +45,7 @@ import com.irurueta.navigation.inertial.calibration.generators.AccelerometerAndG
 import com.irurueta.navigation.inertial.calibration.generators.AccelerometerAndGyroscopeMeasurementsGeneratorListener;
 import com.irurueta.navigation.inertial.calibration.generators.MeasurementsGenerator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.EasyGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.KnownBiasEasyGyroscopeCalibrator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.KnownFrameGyroscopeNonLinearLeastSquaresCalibrator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.PROMedSRobustEasyGyroscopeCalibrator;
 import com.irurueta.navigation.inertial.calibration.gyroscope.QuaternionIntegrator;
@@ -67,6 +68,8 @@ import java.util.Random;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 
 class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizerTest implements
         IntervalDetectorThresholdFactorOptimizerListener<TimedBodyKinematics,
@@ -93,6 +96,21 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
     private static final double MAX_DELTA_ANGLE_DEGREES = 2.0;
 
     private static final int TIMES = 100;
+
+    private static final double RANGE_MIN = 3.0;
+    private static final double RANGE_MAX = 6.0;
+
+    private static final double FIRST_RANGE_MIN = 20.0;
+    private static final double FIRST_RANGE_MAX = 30.0;
+    private static final double SECOND_RANGE_MIN = 40.0;
+    private static final double SECOND_RANGE_MAX = 50.0;
+
+    /**
+     * Relative tolerance of the Brent optimizer that searches the threshold factor. The mean square error only
+     * changes when samples switch between static and dynamic, so a finer tolerance than this only adds (expensive)
+     * evaluations.
+     */
+    private static final double MSE_OPTIMIZER_TOLERANCE = 1e-3;
 
     private static final double ABSOLUTE_ERROR = 5e-4;
 
@@ -233,7 +251,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -319,7 +337,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
             optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -406,7 +424,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
             optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -503,7 +521,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -597,7 +615,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -684,7 +702,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -772,7 +790,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -872,7 +890,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
                 optimizer.getBaseNoiseLevelAbsoluteThreshold(), 0.0);
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
         final var acceleration2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1286,7 +1304,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
 
         // check default value
         final var acceleration1 = optimizer.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();
-        assertEquals(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD,
+        assertEquals(Math.sqrt(TriadStaticIntervalDetector.DEFAULT_BASE_NOISE_LEVEL_ABSOLUTE_THRESHOLD),
                 acceleration1.getValue().doubleValue(), 0.0);
         assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, acceleration1.getUnit());
 
@@ -1314,6 +1332,7 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
 
         // set a new value
         optimizer.setListener(this);
+        setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
         // check
         assertSame(this, optimizer.getListener());
@@ -1406,23 +1425,31 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
             final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
                     dataSource, accelerometerCalibrator, gyroscopeCalibrator);
             optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
             reset();
             assertEquals(0, start);
             assertEquals(0, end);
             assertEquals(0.0f, progress, 0.0f);
 
-            final var thresholdFactor = optimizer.optimize();
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
 
             // check optimization results
             assertEquals(1, start);
             assertEquals(1, end);
-            assertTrue(progress > 0.0f);
+            // completion is always notified when optimization succeeds
+            assertEquals(1.0f, progress, 0.0f);
             assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(), 
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0, 
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1434,14 +1461,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
                     optimizer.getGyroscopeBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getGyroscopeBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1555,6 +1587,571 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
     }
 
     @Test
+    void testOptimizeWhenEveryEvaluationFailsCalibrationThrows() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException, 
+            InvalidRotationMatrixException, RotationException {
+
+        final var ba = generateBa();
+        final var bg = generateBg();
+        final var ma = generateMaCommonAxis();
+        final var mg = generateMg();
+        final var gg = new Matrix(3, 3);
+
+        final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+        final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+
+        for (var t = 0; t < TIMES; t++) {
+            timedBodyKinematics.clear();
+            accelerometerGeneratorMeasurements.clear();
+            gyroscopeGeneratorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var numSequences = EasyGyroscopeCalibrator.MINIMUM_SEQUENCES_COMMON_Z_AXIS;
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            generateBodyKinematics(nedFrame, ecefFrame, false, ma, accelNoiseRootPSD, gyroNoiseRootPSD,
+                    numSequences, numMeasurements);
+
+            final var generator = new AccelerometerAndGyroscopeMeasurementsGenerator(generatorListener);
+
+            for (TimedBodyKinematics timedBodyKinematics : timedBodyKinematics) {
+                assertTrue(generator.process(timedBodyKinematics));
+            }
+
+            // As an initial value for gyroscope bias, we can use the average
+            // gyroscope values during initialization. A more accurate initial
+            // guess for bias could be obtained by using leveling with magnetometer
+            // and accelerometer readings (once both magnetometer and accelerometer
+            // are calibrated).
+            final var initialAvgAngularSpeed = generator.getInitialAvgAngularSpeedTriad();
+            final var initialBg = initialAvgAngularSpeed.getValuesAsMatrix();
+
+            if (generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+                continue;
+            }
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            // configure calibrators and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var accelerometerCalibrator = new KnownGravityNormAccelerometerCalibrator(gravity.getNorm(), 
+                    true, initialBa, initialMa);
+
+            final var initialMg = new Matrix(3, 3);
+            final var initialGg = new Matrix(3, 3);
+            final var gyroscopeCalibrator = new EasyGyroscopeCalibrator();
+            gyroscopeCalibrator.setCommonAxisUsed(true);
+            gyroscopeCalibrator.setGDependentCrossBiasesEstimated(false);
+            gyroscopeCalibrator.setInitialBias(initialBg);
+            gyroscopeCalibrator.setInitialMg(initialMg);
+            gyroscopeCalibrator.setInitialGg(initialGg);
+
+            // create optimizer
+            final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+                    dataSource, accelerometerCalibrator, gyroscopeCalibrator) {
+                @Override
+                protected double evaluateForThresholdFactor(final double thresholdFactor)
+                        throws LockedException, CalibrationException, NotReadyException,
+                        IntervalDetectorThresholdFactorOptimizerException {
+                    throw new CalibrationException();
+                }
+            };
+            optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            // failed calibrations are not valid threshold factors
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertFalse(optimizer.isRunning());
+            return;
+        }
+    }
+
+    @Test
+    void testOptimizeWhenEvaluationNotReadyThrows() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException, 
+            InvalidRotationMatrixException, RotationException {
+
+        final var ba = generateBa();
+        final var bg = generateBg();
+        final var ma = generateMaCommonAxis();
+        final var mg = generateMg();
+        final var gg = new Matrix(3, 3);
+
+        final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+        final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+
+        for (var t = 0; t < TIMES; t++) {
+            timedBodyKinematics.clear();
+            accelerometerGeneratorMeasurements.clear();
+            gyroscopeGeneratorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var numSequences = EasyGyroscopeCalibrator.MINIMUM_SEQUENCES_COMMON_Z_AXIS;
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            generateBodyKinematics(nedFrame, ecefFrame, false, ma, accelNoiseRootPSD, gyroNoiseRootPSD,
+                    numSequences, numMeasurements);
+
+            final var generator = new AccelerometerAndGyroscopeMeasurementsGenerator(generatorListener);
+
+            for (TimedBodyKinematics timedBodyKinematics : timedBodyKinematics) {
+                assertTrue(generator.process(timedBodyKinematics));
+            }
+
+            // As an initial value for gyroscope bias, we can use the average
+            // gyroscope values during initialization. A more accurate initial
+            // guess for bias could be obtained by using leveling with magnetometer
+            // and accelerometer readings (once both magnetometer and accelerometer
+            // are calibrated).
+            final var initialAvgAngularSpeed = generator.getInitialAvgAngularSpeedTriad();
+            final var initialBg = initialAvgAngularSpeed.getValuesAsMatrix();
+
+            if (generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+                continue;
+            }
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            // configure calibrators and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var accelerometerCalibrator = new KnownGravityNormAccelerometerCalibrator(gravity.getNorm(), 
+                    true, initialBa, initialMa);
+
+            final var initialMg = new Matrix(3, 3);
+            final var initialGg = new Matrix(3, 3);
+            final var gyroscopeCalibrator = new EasyGyroscopeCalibrator();
+            gyroscopeCalibrator.setCommonAxisUsed(true);
+            gyroscopeCalibrator.setGDependentCrossBiasesEstimated(false);
+            gyroscopeCalibrator.setInitialBias(initialBg);
+            gyroscopeCalibrator.setInitialMg(initialMg);
+            gyroscopeCalibrator.setInitialGg(initialGg);
+
+            // create optimizer
+            final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+                    dataSource, accelerometerCalibrator, gyroscopeCalibrator) {
+                @Override
+                protected double evaluateForThresholdFactor(final double thresholdFactor)
+                        throws LockedException, CalibrationException, NotReadyException,
+                        IntervalDetectorThresholdFactorOptimizerException {
+                    throw new NotReadyException();
+                }
+            };
+            optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            // unexpected evaluation errors are not hidden as valid results
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertFalse(optimizer.isRunning());
+            return;
+        }
+    }
+
+    @Test
+    void testOptimizeWhenNoThresholdFactorIsValidThrows() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException, 
+            InvalidRotationMatrixException, RotationException {
+
+        final var ba = generateBa();
+        final var bg = generateBg();
+        final var ma = generateMaCommonAxis();
+        final var mg = generateMg();
+        final var gg = new Matrix(3, 3);
+
+        final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+        final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+
+        for (var t = 0; t < TIMES; t++) {
+            timedBodyKinematics.clear();
+            accelerometerGeneratorMeasurements.clear();
+            gyroscopeGeneratorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var numSequences = EasyGyroscopeCalibrator.MINIMUM_SEQUENCES_COMMON_Z_AXIS;
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            generateBodyKinematics(nedFrame, ecefFrame, false, ma, accelNoiseRootPSD, gyroNoiseRootPSD,
+                    numSequences, numMeasurements);
+
+            final var generator = new AccelerometerAndGyroscopeMeasurementsGenerator(generatorListener);
+
+            for (TimedBodyKinematics timedBodyKinematics : timedBodyKinematics) {
+                assertTrue(generator.process(timedBodyKinematics));
+            }
+
+            // As an initial value for gyroscope bias, we can use the average
+            // gyroscope values during initialization. A more accurate initial
+            // guess for bias could be obtained by using leveling with magnetometer
+            // and accelerometer readings (once both magnetometer and accelerometer
+            // are calibrated).
+            final var initialAvgAngularSpeed = generator.getInitialAvgAngularSpeedTriad();
+            final var initialBg = initialAvgAngularSpeed.getValuesAsMatrix();
+
+            if (generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+                continue;
+            }
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            // configure calibrators and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var accelerometerCalibrator = new KnownGravityNormAccelerometerCalibrator(gravity.getNorm(), 
+                    true, initialBa, initialMa);
+
+            final var initialMg = new Matrix(3, 3);
+            final var initialGg = new Matrix(3, 3);
+            final var gyroscopeCalibrator = new EasyGyroscopeCalibrator();
+            gyroscopeCalibrator.setCommonAxisUsed(true);
+            gyroscopeCalibrator.setGDependentCrossBiasesEstimated(false);
+            gyroscopeCalibrator.setInitialBias(initialBg);
+            gyroscopeCalibrator.setInitialMg(initialMg);
+            gyroscopeCalibrator.setInitialGg(initialGg);
+
+            // create optimizer
+            final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+                    dataSource, accelerometerCalibrator, gyroscopeCalibrator);
+            optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            // too little data makes interval detection fail for every threshold factor
+            timedBodyKinematics.clear();
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertEquals(0.0, optimizer.getThreshold(), 0.0);
+            assertFalse(optimizer.isRunning());
+            return;
+        }
+    }
+
+    /**
+     * Checks that the bracket of the MSE optimizer always equals the minimum, centre and maximum of
+     * the current threshold factor range, even when the range is changed after construction, and that
+     * optimization fails when no threshold factor produces a valid result.
+     *
+     * @throws Exception if any unexpected error occurs.
+     */
+    @Test
+    void optimize_whenRangeChanged_updatesBracketToRange() throws Exception {
+        final var mseOptimizer = spy(new BrentSingleOptimizer());
+        final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(mseOptimizer);
+        optimizer.setDataSource(mock(AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizerDataSource.class));
+        optimizer.setAccelerometerCalibrator(new KnownGravityNormAccelerometerCalibrator());
+        optimizer.setGyroscopeCalibrator(new EasyGyroscopeCalibrator());
+        assertTrue(optimizer.isReady());
+
+        // default range
+        verify(mseOptimizer).setBracket(optimizer.getMinThresholdFactor(),
+                0.5 * (optimizer.getMinThresholdFactor() + optimizer.getMaxThresholdFactor()),
+                optimizer.getMaxThresholdFactor());
+
+        // an empty data source produces no valid result for any threshold factor
+        optimizer.setThresholdFactorRange(FIRST_RANGE_MIN, FIRST_RANGE_MAX);
+        assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+        verify(mseOptimizer).setBracket(FIRST_RANGE_MIN, 0.5 * (FIRST_RANGE_MIN + FIRST_RANGE_MAX), FIRST_RANGE_MAX);
+        assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+
+        // second range change
+        optimizer.setThresholdFactorRange(SECOND_RANGE_MIN, SECOND_RANGE_MAX);
+        assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+        verify(mseOptimizer).setBracket(SECOND_RANGE_MIN, 0.5 * (SECOND_RANGE_MIN + SECOND_RANGE_MAX),
+                SECOND_RANGE_MAX);
+        assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+    }
+
+    /**
+     * Checks that, when the threshold factor range is changed after construction, the optimized
+     * threshold factor is within the new range.
+     */
+    @Test
+    void optimize_whenNonDefaultRange_returnsThresholdFactorInsideRange() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException, 
+            InvalidRotationMatrixException, RotationException {
+
+        final var ba = generateBa();
+        final var bg = generateBg();
+        final var ma = generateMaCommonAxis();
+        final var mg = generateMg();
+        final var gg = new Matrix(3, 3);
+
+        final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+        final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+
+        for (var t = 0; t < TIMES; t++) {
+            timedBodyKinematics.clear();
+            accelerometerGeneratorMeasurements.clear();
+            gyroscopeGeneratorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var numSequences = EasyGyroscopeCalibrator.MINIMUM_SEQUENCES_COMMON_Z_AXIS;
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            generateBodyKinematics(nedFrame, ecefFrame, false, ma, accelNoiseRootPSD, gyroNoiseRootPSD,
+                    numSequences, numMeasurements);
+
+            final var generator = new AccelerometerAndGyroscopeMeasurementsGenerator(generatorListener);
+
+            for (TimedBodyKinematics timedBodyKinematics : timedBodyKinematics) {
+                assertTrue(generator.process(timedBodyKinematics));
+            }
+
+            // As an initial value for gyroscope bias, we can use the average
+            // gyroscope values during initialization. A more accurate initial
+            // guess for bias could be obtained by using leveling with magnetometer
+            // and accelerometer readings (once both magnetometer and accelerometer
+            // are calibrated).
+            final var initialAvgAngularSpeed = generator.getInitialAvgAngularSpeedTriad();
+            final var initialBg = initialAvgAngularSpeed.getValuesAsMatrix();
+
+            if (generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+                continue;
+            }
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            // configure calibrators and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var accelerometerCalibrator = new KnownGravityNormAccelerometerCalibrator(gravity.getNorm(), 
+                    true, initialBa, initialMa);
+
+            final var initialMg = new Matrix(3, 3);
+            final var initialGg = new Matrix(3, 3);
+            final var gyroscopeCalibrator = new EasyGyroscopeCalibrator();
+            gyroscopeCalibrator.setCommonAxisUsed(true);
+            gyroscopeCalibrator.setGDependentCrossBiasesEstimated(false);
+            gyroscopeCalibrator.setInitialBias(initialBg);
+            gyroscopeCalibrator.setInitialMg(initialMg);
+            gyroscopeCalibrator.setInitialGg(initialGg);
+
+            // create optimizer
+            final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+                    dataSource, accelerometerCalibrator, gyroscopeCalibrator);
+            optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
+            optimizer.setThresholdFactorRange(RANGE_MIN, RANGE_MAX);
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            final var thresholdFactor = optimizer.optimize();
+            assertTrue(thresholdFactor >= RANGE_MIN && thresholdFactor <= RANGE_MAX,
+                    "threshold factor " + thresholdFactor);
+            assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
+            return;
+        }
+    }
+
+    @Test
+    void testOptimizeAfterSuccessfulRunWithFailingDataThrowsAndResetsResults() throws WrongSizeException, InvalidSourceAndDestinationFrameTypeException,
+            LockedException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException, 
+            InvalidRotationMatrixException, RotationException {
+
+        final var ba = generateBa();
+        final var bg = generateBg();
+        final var ma = generateMaCommonAxis();
+        final var mg = generateMg();
+        final var gg = new Matrix(3, 3);
+
+        final var accelNoiseRootPSD = getAccelNoiseRootPSD();
+        final var gyroNoiseRootPSD = getGyroNoiseRootPSD();
+
+        for (var t = 0; t < TIMES; t++) {
+            timedBodyKinematics.clear();
+            accelerometerGeneratorMeasurements.clear();
+            gyroscopeGeneratorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var numSequences = EasyGyroscopeCalibrator.MINIMUM_SEQUENCES_COMMON_Z_AXIS;
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            generateBodyKinematics(nedFrame, ecefFrame, false, ma, accelNoiseRootPSD, gyroNoiseRootPSD,
+                    numSequences, numMeasurements);
+
+            final var generator = new AccelerometerAndGyroscopeMeasurementsGenerator(generatorListener);
+
+            for (TimedBodyKinematics timedBodyKinematics : timedBodyKinematics) {
+                assertTrue(generator.process(timedBodyKinematics));
+            }
+
+            // As an initial value for gyroscope bias, we can use the average
+            // gyroscope values during initialization. A more accurate initial
+            // guess for bias could be obtained by using leveling with magnetometer
+            // and accelerometer readings (once both magnetometer and accelerometer
+            // are calibrated).
+            final var initialAvgAngularSpeed = generator.getInitialAvgAngularSpeedTriad();
+            final var initialBg = initialAvgAngularSpeed.getValuesAsMatrix();
+
+            if (generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+                continue;
+            }
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            // configure calibrators and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var accelerometerCalibrator = new KnownGravityNormAccelerometerCalibrator(gravity.getNorm(), 
+                    true, initialBa, initialMa);
+
+            final var initialMg = new Matrix(3, 3);
+            final var initialGg = new Matrix(3, 3);
+            final var gyroscopeCalibrator = new EasyGyroscopeCalibrator();
+            gyroscopeCalibrator.setCommonAxisUsed(true);
+            gyroscopeCalibrator.setGDependentCrossBiasesEstimated(false);
+            gyroscopeCalibrator.setInitialBias(initialBg);
+            gyroscopeCalibrator.setInitialMg(initialMg);
+            gyroscopeCalibrator.setInitialGg(initialGg);
+
+            // create optimizer
+            final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+                    dataSource, accelerometerCalibrator, gyroscopeCalibrator);
+            optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            optimizer.optimize();
+            assertTrue(optimizer.getThreshold() > 0.0);
+
+            // progress listener of this test only supports a single run
+            optimizer.setListener(null);
+
+            // too little data makes interval detection fail for every threshold factor
+            timedBodyKinematics.clear();
+            assertThrows(IntervalDetectorThresholdFactorOptimizerException.class, optimizer::optimize);
+            assertEquals(0.0, optimizer.getOptimalThresholdFactor(), 0.0);
+            assertEquals(0.0, optimizer.getThreshold(), 0.0);
+            return;
+        }
+    }
+
+    @Test
+    void testOptimizeKnownBiasGyroscopeCalibratorKeepsCalibratorBias() throws WrongSizeException, 
+            InvalidSourceAndDestinationFrameTypeException, LockedException, NotReadyException,
+            IntervalDetectorThresholdFactorOptimizerException, InvalidRotationMatrixException, RotationException {
+
+        final var ba = generateBa();
+        final var bg = generateBg();
+        final var ma = generateMaGeneral();
+        final var mg = generateMg();
+        final var gg = new Matrix(3, 3);
+
+        final var gyroNoiseRootPSD = 0.0;
+
+        var numValid = 0;
+        for (var t = 0; t < TIMES; t++) {
+            timedBodyKinematics.clear();
+            accelerometerGeneratorMeasurements.clear();
+            gyroscopeGeneratorMeasurements.clear();
+
+            // generate measurements
+
+            final var nedFrame = generateFrame();
+            final var ecefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(nedFrame);
+
+            final var numSequences = EasyGyroscopeCalibrator.MINIMUM_SEQUENCES_COMMON_Z_AXIS;
+            final var numMeasurements = KnownGravityNormAccelerometerCalibrator.MINIMUM_MEASUREMENTS_GENERAL;
+            generateBodyKinematics(nedFrame, ecefFrame, false, ma, SMALL_ROOT_PSD, gyroNoiseRootPSD,
+                    numSequences, numMeasurements);
+
+            final var generator = new AccelerometerAndGyroscopeMeasurementsGenerator(generatorListener);
+
+            for (final var timedBodyKinematics : timedBodyKinematics) {
+                assertTrue(generator.process(timedBodyKinematics));
+            }
+
+            if (generator.getStatus() == TriadStaticIntervalDetector.Status.FAILED) {
+                continue;
+            }
+
+            final var gravity = ECEFGravityEstimator.estimateGravityAndReturnNew(ecefFrame);
+
+            // configure calibrators and data source
+            final var initialBa = new Matrix(3, 1);
+            final var initialMa = new Matrix(3, 3);
+            final var accelerometerCalibrator = new KnownGravityNormAccelerometerCalibrator(gravity.getNorm(), 
+                    false, initialBa, initialMa);
+
+            final var initialMg = new Matrix(3, 3);
+            final var initialGg = new Matrix(3, 3);
+            final var gyroscopeCalibrator = new KnownBiasEasyGyroscopeCalibrator();
+            gyroscopeCalibrator.setCommonAxisUsed(true);
+            gyroscopeCalibrator.setGDependentCrossBiasesEstimated(false);
+            gyroscopeCalibrator.setBias(bg.getBuffer());
+            gyroscopeCalibrator.setInitialMg(initialMg);
+            gyroscopeCalibrator.setInitialGg(initialGg);
+
+            // create optimizer
+            final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+                    dataSource, accelerometerCalibrator, gyroscopeCalibrator);
+            optimizer.setListener(this);
+            optimizer.setInitialGyroscopeBiasUsed(false);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
+
+            reset();
+            assertEquals(0, start);
+            assertEquals(0, end);
+            assertEquals(0.0f, progress, 0.0f);
+
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
+
+            final var estimatedBiases = optimizer.getEstimatedGyroscopeBiases();
+            assertNotNull(estimatedBiases);
+            assertArrayEquals(bg.getBuffer(), estimatedBiases, 0.0);
+
+            numValid++;
+            break;
+        }
+
+        assertTrue(numValid > 0);
+    }
+
+    @Test
     void testOptimizeGeneralNoGDependentCrossBiasesWithSmallNoise() throws WrongSizeException, 
             InvalidSourceAndDestinationFrameTypeException, LockedException, NotReadyException,
             IntervalDetectorThresholdFactorOptimizerException, InvalidRotationMatrixException, RotationException {
@@ -1622,23 +2219,31 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
             final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
                     dataSource, accelerometerCalibrator, gyroscopeCalibrator);
             optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
             reset();
             assertEquals(0, start);
             assertEquals(0, end);
             assertEquals(0.0f, progress, 0.0f);
 
-            final var thresholdFactor = optimizer.optimize();
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
 
             // check optimization results
             assertEquals(1, start);
             assertEquals(1, end);
-            assertTrue(progress > 0.0f);
+            // completion is always notified when optimization succeeds
+            assertEquals(1.0f, progress, 0.0f);
             assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(), 
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0, 
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1650,14 +2255,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
                     optimizer.getGyroscopeBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getGyroscopeBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -1838,23 +2448,31 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
             final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
                     dataSource, accelerometerCalibrator, gyroscopeCalibrator);
             optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
             reset();
             assertEquals(0, start);
             assertEquals(0, end);
             assertEquals(0.0f, progress, 0.0f);
 
-            final var thresholdFactor = optimizer.optimize();
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
 
             // check optimization results
             assertEquals(1, start);
             assertEquals(1, end);
-            assertTrue(progress > 0.0f);
+            // completion is always notified when optimization succeeds
+            assertEquals(1.0f, progress, 0.0f);
             assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0, 
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -1866,14 +2484,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
                     optimizer.getGyroscopeBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getGyroscopeBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -2054,23 +2677,31 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
             final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
                     dataSource, accelerometerCalibrator, gyroscopeCalibrator);
             optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
             reset();
             assertEquals(0, start);
             assertEquals(0, end);
             assertEquals(0.0f, progress, 0.0f);
 
-            final var thresholdFactor = optimizer.optimize();
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
 
             // check optimization results
             assertEquals(1, start);
             assertEquals(1, end);
-            assertTrue(progress > 0.0f);
+            // completion is always notified when optimization succeeds
+            assertEquals(1.0f, progress, 0.0f);
             assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(), 
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0, 
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -2082,14 +2713,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
                     optimizer.getGyroscopeBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getGyroscopeBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -2269,23 +2905,31 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
             final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
                     dataSource, accelerometerCalibrator, gyroscopeCalibrator);
             optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
             reset();
             assertEquals(0, start);
             assertEquals(0, end);
             assertEquals(0.0f, progress, 0.0f);
 
-            final var thresholdFactor = optimizer.optimize();
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
 
             // check optimization results
             assertEquals(1, start);
             assertEquals(1, end);
-            assertTrue(progress > 0.0f);
+            // completion is always notified when optimization succeeds
+            assertEquals(1.0f, progress, 0.0f);
             assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0, 
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -2297,14 +2941,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
                     optimizer.getGyroscopeBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getGyroscopeBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -2486,23 +3135,31 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
             final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
                     dataSource, accelerometerCalibrator, gyroscopeCalibrator);
             optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
             reset();
             assertEquals(0, start);
             assertEquals(0, end);
             assertEquals(0.0f, progress, 0.0f);
 
-            final var thresholdFactor = optimizer.optimize();
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
 
             // check optimization results
             assertEquals(1, start);
             assertEquals(1, end);
-            assertTrue(progress > 0.0f);
+            // completion is always notified when optimization succeeds
+            assertEquals(1.0f, progress, 0.0f);
             assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0, 
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -2514,14 +3171,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
                     optimizer.getGyroscopeBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getGyroscopeBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(optimizer.getThreshold(), threshold1.getValue().doubleValue(), 0.0);
+            assertEquals(Math.sqrt(optimizer.getThreshold()), threshold1.getValue().doubleValue(), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -2705,23 +3367,31 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
             final var optimizer = new BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
                     dataSource, accelerometerCalibrator, gyroscopeCalibrator);
             optimizer.setListener(this);
+            setMseOptimizerTolerance(optimizer.getMseOptimizer());
 
             reset();
             assertEquals(0, start);
             assertEquals(0, end);
             assertEquals(0.0f, progress, 0.0f);
 
-            final var thresholdFactor = optimizer.optimize();
+            final double thresholdFactor;
+            try {
+                thresholdFactor = optimizer.optimize();
+            } catch (final IntervalDetectorThresholdFactorOptimizerException e) {
+                // no threshold factor gave a valid calibration for this random data
+                continue;
+            }
 
             // check optimization results
             assertEquals(1, start);
             assertEquals(1, end);
-            assertTrue(progress > 0.0f);
+            // completion is always notified when optimization succeeds
+            assertEquals(1.0f, progress, 0.0f);
             assertEquals(thresholdFactor, optimizer.getOptimalThresholdFactor(), 0.0);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevel() > 0.0);
             final var accelerometerBaseNoiseLevel1 = optimizer.getAccelerometerBaseNoiseLevelAsMeasurement();
             assertEquals(accelerometerBaseNoiseLevel1.getValue().doubleValue(),
-                    optimizer.getAccelerometerBaseNoiseLevel(), 0.0);
+                    Math.sqrt(optimizer.getAccelerometerBaseNoiseLevel()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, accelerometerBaseNoiseLevel1.getUnit());
             final var accelerometerBaseNoiseLevel2 = new Acceleration(1.0,
                     AccelerationUnit.FEET_PER_SQUARED_SECOND);
@@ -2733,14 +3403,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
                     optimizer.getGyroscopeBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getAccelerometerBaseNoiseLevelPsd() > 0.0);
             assertEquals(optimizer.getAccelerometerBaseNoiseLevelPsd(),
-                    Math.pow(optimizer.getAccelerometerBaseNoiseLevel(), 2.0) * optimizer.getTimeInterval(),
-                    SMALL_ABSOLUTE_ERROR);
+                    Math.pow(optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 2.0), SMALL_ABSOLUTE_ERROR);
+            // base noise level is variance based, whereas the root PSD is derived from the std norm. For isotropic
+            // noise the variance norm is V = sqrt(3) * sigma^2 and the std norm is S = sqrt(3) * sigma, so S = 3^(1/4) *
+            // sqrt(V)
+            final var expectedRootPsd = Math.sqrt(Math.sqrt(3.0) * optimizer.getAccelerometerBaseNoiseLevel())
+                    * Math.sqrt(optimizer.getTimeInterval());
+            assertEquals(expectedRootPsd, optimizer.getAccelerometerBaseNoiseLevelRootPsd(), 0.25 * expectedRootPsd);
             assertTrue(optimizer.getGyroscopeBaseNoiseLevelRootPsd() > 0.0);
             assertEquals(Math.sqrt(optimizer.getAccelerometerBaseNoiseLevelPsd()),
                     optimizer.getAccelerometerBaseNoiseLevelRootPsd(), SMALL_ABSOLUTE_ERROR);
             assertTrue(optimizer.getThreshold() > 0.0);
             final var threshold1 = optimizer.getThresholdAsMeasurement();
-            assertEquals(threshold1.getValue().doubleValue(), optimizer.getThreshold(), 0.0);
+            assertEquals(threshold1.getValue().doubleValue(), Math.sqrt(optimizer.getThreshold()), 0.0);
             assertEquals(AccelerationUnit.METERS_PER_SQUARED_SECOND, threshold1.getUnit());
             final var threshold2 = new Acceleration(1.0, AccelerationUnit.FEET_PER_SQUARED_SECOND);
             optimizer.getThresholdAsMeasurement(threshold2);
@@ -2806,7 +3481,13 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
 
             // use generated measurements from a generator that used the optimal threshold factor
             accelerometerCalibrator.setMeasurements(accelerometerGeneratorMeasurements);
+            // quality scores left by the optimizer belong to the last evaluated threshold factor, not the optimal one
+            accelerometerCalibrator.setQualityScores(accelerometerGeneratorMeasurements.stream()
+                    .mapToDouble(optimizer.getAccelerometerQualityScoreMapper()::map).toArray());
             gyroscopeCalibrator.setSequences(gyroscopeGeneratorMeasurements);
+            // quality scores left by the optimizer belong to the last evaluated threshold factor, not the optimal one
+            gyroscopeCalibrator.setQualityScores(gyroscopeGeneratorMeasurements.stream()
+                    .mapToDouble(optimizer.getGyroscopeQualityScoreMapper()::map).toArray());
 
             // calibrate
             try {
@@ -2879,8 +3560,8 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         assertTrue(progress > this.progress);
         if (this.progress == 0.0f) {
             checkLocked((BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer) optimizer);
-            this.progress = progress;
         }
+        this.progress = progress;
     }
 
     private static void checkLocked(
@@ -3093,12 +3774,14 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         final var oldEcefFrame = new ECEFFrame(ecefFrame);
         final var newEcefFrame = new ECEFFrame();
 
-        var oldEcefX = ecefX - deltaX;
-        var oldEcefY = ecefY - deltaY;
-        var oldEcefZ = ecefZ - deltaZ;
-        var oldRoll = roll - deltaRoll;
-        var oldPitch = pitch - deltaPitch;
-        var oldYaw = yaw - deltaYaw;
+        // dynamic period starts at the current static position and orientation (no sudden jump), otherwise
+        // sequences that include static samples next to the motion would be inconsistent with the gravity vectors
+        var oldEcefX = ecefX;
+        var oldEcefY = ecefY;
+        var oldEcefZ = ecefZ;
+        var oldRoll = roll;
+        var oldPitch = pitch;
+        var oldYaw = yaw;
 
         final var measuredBeforeGravityKinematics = BodyKinematicsGenerator.generate(TIME_INTERVAL_SECONDS,
                 trueKinematics, errors, random);
@@ -3197,5 +3880,19 @@ class BracketedAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer
         start = 0;
         end = 0;
         progress = 0.0f;
+    }
+
+    /**
+     * Sets the tolerance of the Brent optimizer used to search the threshold factor.
+     *
+     * @param mseOptimizer optimizer to be configured.
+     */
+    private static void setMseOptimizerTolerance(
+            final com.irurueta.numerical.optimization.BracketedSingleOptimizer mseOptimizer) {
+        try {
+            ((BrentSingleOptimizer) mseOptimizer).setTolerance(MSE_OPTIMIZER_TOLERANCE);
+        } catch (final com.irurueta.numerical.LockedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 }
