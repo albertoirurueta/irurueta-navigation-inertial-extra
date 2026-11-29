@@ -348,7 +348,7 @@
                   props.setProperty("BRANCH", branch)
                 }
 
-                File dir = new File("src/main/resources/com/irurueta/navigation/inertial")
+                File dir = new File("src/main/resources/com/irurueta/navigation/inertial/calibration")
                 dir.mkdirs()
                 File file = new File(dir, "build-info.properties")
                 FileWriter writer = new FileWriter(file)
@@ -370,12 +370,13 @@
                 <![CDATA[
                 import java.util.zip.ZipFile
 
-                // Issue #41: fail if the built jar shares any class with irurueta-navigation-inertial
-                def classes = { File f ->
+                // Issue #41: fail if the built jar shares any entry (class or resource) with
+                // irurueta-navigation-inertial. META-INF entries are ignored.
+                def entries = { File f ->
                   def result = new TreeSet<String>()
                   new ZipFile(f).withCloseable { zip ->
                     zip.entries().each { e ->
-                      if (!e.isDirectory() && e.name.endsWith(".class")) {
+                      if (!e.isDirectory() && !e.name.startsWith("META-INF/")) {
                         result.add(e.name)
                       }
                     }
@@ -394,14 +395,14 @@
                   throw new IllegalStateException("Dependency irurueta-navigation-inertial not resolved")
                 }
 
-                def shared = classes(built)
-                shared.retainAll(classes(dep.file))
+                def shared = entries(built)
+                shared.retainAll(entries(dep.file))
                 if (!shared.isEmpty()) {
                   throw new IllegalStateException("Built jar shares " + shared.size() +
-                    " class(es) with irurueta-navigation-inertial (duplicate classes break Android builds):\n  " +
+                    " file(s) with irurueta-navigation-inertial (duplicate classes or resources break Android builds):\n  " +
                     shared.join("\n  "))
                 }
-                println("No classes shared with irurueta-navigation-inertial")
+                println("No classes or resources shared with irurueta-navigation-inertial")
                 ]]>
               </source>
             </configuration>
