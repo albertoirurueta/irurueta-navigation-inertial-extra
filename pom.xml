@@ -258,6 +258,20 @@
           </execution>
         </executions>
       </plugin>
+      <!-- Issue #41: irurueta-navigation-inertial also ships
+           calibration/package-info.class, which makes Android builds fail with duplicate class errors
+           (checkDebugDuplicateClasses). package-info.java must stay for Javadoc/Checkstyle, so only the
+           compiled class is excluded from the jar. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.5.1</version>
+        <configuration>
+          <excludes>
+            <exclude>com/irurueta/navigation/inertial/calibration/package-info.class</exclude>
+          </excludes>
+        </configuration>
+      </plugin>
       <!-- maven site -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -341,6 +355,53 @@
                 props.store(writer, null)
                 writer.close()
                 println("Build info saved at " + file)
+                ]]>
+              </source>
+            </configuration>
+          </execution>
+          <execution>
+            <id>check-duplicate-classes</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>execute</goal>
+            </goals>
+            <configuration>
+              <source>
+                <![CDATA[
+                import java.util.zip.ZipFile
+
+                // Issue #41: fail if the built jar shares any class with irurueta-navigation-inertial
+                def classes = { File f ->
+                  def result = new TreeSet<String>()
+                  new ZipFile(f).withCloseable { zip ->
+                    zip.entries().each { e ->
+                      if (!e.isDirectory() && e.name.endsWith(".class")) {
+                        result.add(e.name)
+                      }
+                    }
+                  }
+                  return result
+                }
+
+                def built = project.artifact.file
+                if (built == null || !built.isFile()) {
+                  throw new IllegalStateException("Built artifact not found: " + built)
+                }
+                def dep = project.artifacts.find {
+                  it.groupId == "com.irurueta" && it.artifactId == "irurueta-navigation-inertial"
+                }
+                if (dep == null || dep.file == null) {
+                  throw new IllegalStateException("Dependency irurueta-navigation-inertial not resolved")
+                }
+
+                def shared = classes(built)
+                shared.retainAll(classes(dep.file))
+                if (!shared.isEmpty()) {
+                  throw new IllegalStateException("Built jar shares " + shared.size() +
+                    " class(es) with irurueta-navigation-inertial (duplicate classes break Android builds):\n  " +
+                    shared.join("\n  "))
+                }
+                println("No classes shared with irurueta-navigation-inertial")
                 ]]>
               </source>
             </configuration>
