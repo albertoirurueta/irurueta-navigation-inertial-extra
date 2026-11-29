@@ -5,7 +5,7 @@
 
   <groupId>com.irurueta</groupId>
   <artifactId>irurueta-navigation-inertial-extra</artifactId>
-  <version>1.9.0</version>
+  <version>1.9.1</version>
   <packaging>jar</packaging>
 
   <name>${project.groupId}:${project.artifactId}</name>
@@ -258,6 +258,20 @@
           </execution>
         </executions>
       </plugin>
+      <!-- Issue #41: irurueta-navigation-inertial also ships
+           calibration/package-info.class, which makes Android builds fail with duplicate class errors
+           (checkDebugDuplicateClasses). package-info.java must stay for Javadoc/Checkstyle, so only the
+           compiled class is excluded from the jar. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.5.1</version>
+        <configuration>
+          <excludes>
+            <exclude>com/irurueta/navigation/inertial/calibration/package-info.class</exclude>
+          </excludes>
+        </configuration>
+      </plugin>
       <!-- maven site -->
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
@@ -334,13 +348,85 @@
                   props.setProperty("BRANCH", branch)
                 }
 
-                File dir = new File("src/main/resources/com/irurueta/navigation/inertial")
+                File dir = new File("src/main/resources/com/irurueta/navigation/inertial/calibration")
                 dir.mkdirs()
                 File file = new File(dir, "build-info.properties")
                 FileWriter writer = new FileWriter(file)
                 props.store(writer, null)
                 writer.close()
                 println("Build info saved at " + file)
+                ]]>
+              </source>
+            </configuration>
+          </execution>
+          <execution>
+            <id>check-duplicate-classes</id>
+            <phase>verify</phase>
+            <goals>
+              <goal>execute</goal>
+            </goals>
+            <configuration>
+              <source>
+                <![CDATA[
+                import java.util.zip.ZipFile
+
+                // Issue #41: fail if the built jar shares any entry (class or resource) with a
+                // compile or runtime dependency. Duplicates break Android builds
+                // (checkDuplicateClasses, mergeJavaResource). META-INF entries are ignored.
+                def entries = { File f ->
+                  def result = new TreeSet<String>()
+                  if (f.isDirectory()) {
+                    // dependency resolved to a classes directory (IDE workspace or reactor build)
+                    def base = f.toPath()
+                    f.eachFileRecurse { child ->
+                      if (child.isFile()) {
+                        result.add(base.relativize(child.toPath()).toString().replace(File.separator, "/"))
+                      }
+                    }
+                  } else {
+                    new ZipFile(f).withCloseable { zip ->
+                      zip.entries().each { e ->
+                        if (!e.isDirectory()) {
+                          result.add(e.name)
+                        }
+                      }
+                    }
+                  }
+                  result.removeAll { it.startsWith("META-INF/") }
+                  return result
+                }
+
+                def built = project.artifact.file
+                if (built == null || !built.exists()) {
+                  throw new IllegalStateException("Built artifact not found: " + built)
+                }
+                def own = entries(built)
+
+                def dependencies = project.artifacts.findAll {
+                  it.scope == "compile" || it.scope == "runtime"
+                }
+                if (!dependencies.any {
+                  it.groupId == "com.irurueta" && it.artifactId == "irurueta-navigation-inertial"
+                }) {
+                  throw new IllegalStateException("Dependency irurueta-navigation-inertial not resolved")
+                }
+
+                def problems = []
+                dependencies.each { dep ->
+                  if (dep.file == null || !dep.file.exists()) {
+                    println("WARNING: skipping duplicate check for unresolved dependency " + dep)
+                    return
+                  }
+                  def shared = new TreeSet<String>(own)
+                  shared.retainAll(entries(dep.file))
+                  shared.each { problems.add(dep.groupId + ":" + dep.artifactId + " -> " + it) }
+                }
+                if (!problems.isEmpty()) {
+                  throw new IllegalStateException("Built jar shares " + problems.size() +
+                    " file(s) with its dependencies (duplicate classes or resources break Android builds):\n  " +
+                    problems.join("\n  "))
+                }
+                println("No classes or resources shared with " + dependencies.size() + " dependencies")
                 ]]>
               </source>
             </configuration>
