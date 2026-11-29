@@ -11,7 +11,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - The jar no longer contains `com/irurueta/navigation/inertial/calibration/package-info.class`, which clashed with
   `irurueta-navigation-inertial` and broke Android `checkDebugDuplicateClasses`. A build check now fails the `verify`
-  phase when the jar shares any class or resource with the `irurueta-navigation-inertial` jar.
+  phase when the jar shares any class or resource with any of its compile or runtime dependencies.
 - `build-info.properties` is generated again next to `BuildInfo` (`com/irurueta/navigation/inertial/calibration`), so
   `BuildInfo` reports the data of the current build instead of a stale file, and the jar no longer ships a
   `com/irurueta/navigation/inertial/build-info.properties` that duplicated the one in `irurueta-navigation-inertial`.

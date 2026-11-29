@@ -370,39 +370,63 @@
                 <![CDATA[
                 import java.util.zip.ZipFile
 
-                // Issue #41: fail if the built jar shares any entry (class or resource) with
-                // irurueta-navigation-inertial. META-INF entries are ignored.
+                // Issue #41: fail if the built jar shares any entry (class or resource) with a
+                // compile or runtime dependency. Duplicates break Android builds
+                // (checkDuplicateClasses, mergeJavaResource). META-INF entries are ignored.
                 def entries = { File f ->
                   def result = new TreeSet<String>()
-                  new ZipFile(f).withCloseable { zip ->
-                    zip.entries().each { e ->
-                      if (!e.isDirectory() && !e.name.startsWith("META-INF/")) {
-                        result.add(e.name)
+                  if (f.isDirectory()) {
+                    // dependency resolved to a classes directory (IDE workspace or reactor build)
+                    def base = f.toPath()
+                    f.eachFileRecurse { child ->
+                      if (child.isFile()) {
+                        result.add(base.relativize(child.toPath()).toString().replace(File.separator, "/"))
+                      }
+                    }
+                  } else {
+                    new ZipFile(f).withCloseable { zip ->
+                      zip.entries().each { e ->
+                        if (!e.isDirectory()) {
+                          result.add(e.name)
+                        }
                       }
                     }
                   }
+                  result.removeAll { it.startsWith("META-INF/") }
                   return result
                 }
 
                 def built = project.artifact.file
-                if (built == null || !built.isFile()) {
+                if (built == null || !built.exists()) {
                   throw new IllegalStateException("Built artifact not found: " + built)
                 }
-                def dep = project.artifacts.find {
-                  it.groupId == "com.irurueta" && it.artifactId == "irurueta-navigation-inertial"
+                def own = entries(built)
+
+                def dependencies = project.artifacts.findAll {
+                  it.scope == "compile" || it.scope == "runtime"
                 }
-                if (dep == null || dep.file == null) {
+                if (!dependencies.any {
+                  it.groupId == "com.irurueta" && it.artifactId == "irurueta-navigation-inertial"
+                }) {
                   throw new IllegalStateException("Dependency irurueta-navigation-inertial not resolved")
                 }
 
-                def shared = entries(built)
-                shared.retainAll(entries(dep.file))
-                if (!shared.isEmpty()) {
-                  throw new IllegalStateException("Built jar shares " + shared.size() +
-                    " file(s) with irurueta-navigation-inertial (duplicate classes or resources break Android builds):\n  " +
-                    shared.join("\n  "))
+                def problems = []
+                dependencies.each { dep ->
+                  if (dep.file == null || !dep.file.exists()) {
+                    println("WARNING: skipping duplicate check for unresolved dependency " + dep)
+                    return
+                  }
+                  def shared = new TreeSet<String>(own)
+                  shared.retainAll(entries(dep.file))
+                  shared.each { problems.add(dep.groupId + ":" + dep.artifactId + " -> " + it) }
                 }
-                println("No classes or resources shared with irurueta-navigation-inertial")
+                if (!problems.isEmpty()) {
+                  throw new IllegalStateException("Built jar shares " + problems.size() +
+                    " file(s) with its dependencies (duplicate classes or resources break Android builds):\n  " +
+                    problems.join("\n  "))
+                }
+                println("No classes or resources shared with " + dependencies.size() + " dependencies")
                 ]]>
               </source>
             </configuration>
