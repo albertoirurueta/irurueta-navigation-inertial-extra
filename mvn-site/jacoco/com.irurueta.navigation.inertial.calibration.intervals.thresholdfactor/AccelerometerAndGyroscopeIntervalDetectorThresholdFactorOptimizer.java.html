@@ -1,0 +1,264 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer.java</span></div><h1>AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2021 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.inertial.calibration.BodyKinematicsSequence;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationTimedBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.TimedBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerCalibratorMeasurementType;
+import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.generators.AccelerometerAndGyroscopeMeasurementsGenerator;
+import com.irurueta.navigation.inertial.calibration.generators.AccelerometerAndGyroscopeMeasurementsGeneratorListener;
+import com.irurueta.navigation.inertial.calibration.gyroscope.EasyGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeCalibratorMeasurementOrSequenceType;
+import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.KnownBiasGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.UnknownBiasNonLinearGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+
+/**
+ * Optimizes the threshold factor for interval detection of accelerometer and gyroscope
+ * data based on results of calibration.
+ * Implementations of this class will attempt to find the best threshold factor
+ * between the provided range of values.
+ * Only accelerometer calibrators based on unknown orientation are supported (in other terms,
+ * calibrators must be {@link AccelerometerNonLinearCalibrator} and must support
+ * {@link AccelerometerCalibratorMeasurementType#STANDARD_DEVIATION_BODY_KINEMATICS}).
+ * Only gyroscope calibrators based on unknown orientation are supported (in other terms,
+ * calibrators must be {@link GyroscopeNonLinearCalibrator} and must support
+ * {@link GyroscopeCalibratorMeasurementOrSequenceType#BODY_KINEMATICS_SEQUENCE}).
+ * By default, and like the reference paper and imu_tk do, the mean angular rate measured during the
+ * initial static period (see {@link #getInitialStaticSamples()}) is taken as the gyroscope bias and is
+ * applied to the gyroscope calibrator before calibration: it is set as the known bias
+ * ({@link KnownBiasGyroscopeCalibrator}) or as the initial bias of the calibrator
+ * ({@link EasyGyroscopeCalibrator} or {@link UnknownBiasNonLinearGyroscopeCalibrator}). Calibrators implementing neither interface are left
+ * untouched. This behaviour can be disabled with {@link #setInitialGyroscopeBiasUsed(boolean)}, in which
+ * case the bias (or initial bias) provided by the caller is kept as is.
+ * The threshold factor multiplies the noise level estimated from the initial static period to obtain
+ * the threshold used by {@link TriadStaticIntervalDetector}. Since irurueta-navigation-inertial 1.12.1 the
+ * statistic compared against that threshold is the variance norm of the window of samples, in the same way
+ * as imu_tk, whose {@code th_mult} is swept between 2 and 10. Threshold factors tuned for earlier versions,
+ * which used the standard deviation norm statistic, correspond roughly to the square {@code k^2} of the
+ * factor {@code k} used with those versions.
+ */
+public abstract class AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer extends
+        BaseAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer&lt;TimedBodyKinematics,
+                AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizerDataSource&gt; {
+
+    /**
+     * A measurement generator for accelerometer and gyroscope calibrators.
+     */
+    private AccelerometerAndGyroscopeMeasurementsGenerator generator;
+
+    /**
+     * Rule to convert accelerometer and gyroscope MSE values into a single global
+     * MSE value.
+     */
+<span class="fc" id="L72">    private AccelerometerAndGyroscopeMseRule mseRule =</span>
+            new DefaultAccelerometerAndGyroscopeMseRule();
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L78">    protected AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer() {</span>
+<span class="fc" id="L79">        initialize();</span>
+<span class="fc" id="L80">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     */
+    protected AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizerDataSource dataSource) {
+<span class="fc" id="L89">        super(dataSource);</span>
+<span class="fc" id="L90">        initialize();</span>
+<span class="fc" id="L91">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param accelerometerCalibrator an accelerometer calibrator to be used to
+     *                                optimize its Mean Square Error (MSE).
+     * @param gyroscopeCalibrator     a gyroscope calibrator to be used to optimize
+     *                                its Mean Square Error (MSE).
+     * @throws IllegalArgumentException if accelerometer calibrator does not use
+     *                                  {@link StandardDeviationBodyKinematics} measurements
+     *                                  or if gyroscope calibrator does not use
+     *                                  {@link BodyKinematicsSequence} sequences of
+     *                                  {@link StandardDeviationTimedBodyKinematics}.
+     */
+    protected AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerNonLinearCalibrator accelerometerCalibrator,
+            final GyroscopeNonLinearCalibrator gyroscopeCalibrator) {
+<span class="fc" id="L109">        super(accelerometerCalibrator, gyroscopeCalibrator);</span>
+<span class="fc" id="L110">        initialize();</span>
+<span class="fc" id="L111">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource              instance in charge of retrieving data for this
+     *                                optimizer.
+     * @param accelerometerCalibrator an accelerometer calibrator to be used to
+     *                                optimize its Mean Square Error (MSE).
+     * @param gyroscopeCalibrator     a gyroscope calibrator to be used to optimize
+     *                                its Mean Square Error (MSE).
+     * @throws IllegalArgumentException if accelerometer calibrator does not use
+     *                                  {@link StandardDeviationBodyKinematics} measurements
+     *                                  or if gyroscope calibrator does not use
+     *                                  {@link BodyKinematicsSequence} sequences of
+     *                                  {@link StandardDeviationTimedBodyKinematics}.
+     */
+    protected AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
+            final AccelerometerNonLinearCalibrator accelerometerCalibrator,
+            final GyroscopeNonLinearCalibrator gyroscopeCalibrator) {
+<span class="fc" id="L132">        super(dataSource, accelerometerCalibrator, gyroscopeCalibrator);</span>
+<span class="fc" id="L133">        initialize();</span>
+<span class="fc" id="L134">    }</span>
+
+    /**
+     * Gets rule to convert accelerometer and gyroscope MSE values into a single
+     * global MSE value.
+     *
+     * @return rule to convert accelerometer and gyroscope MSE values into a
+     * single global MSE value.
+     */
+    public AccelerometerAndGyroscopeMseRule getMseRule() {
+<span class="fc" id="L144">        return mseRule;</span>
+    }
+
+    /**
+     * Sets rule to convert accelerometer and gyroscope MSE values into a single
+     * global MSE value.
+     *
+     * @param mseRule rule to convert accelerometer and gyroscope MSE values into
+     *                a single global MSE value.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setMseRule(final AccelerometerAndGyroscopeMseRule mseRule) throws LockedException {
+<span class="pc bpc" id="L156" title="1 of 2 branches missed.">        if (running) {</span>
+<span class="nc" id="L157">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L160">        this.mseRule = mseRule;</span>
+<span class="fc" id="L161">    }</span>
+
+    /**
+     * Indicates whether this optimizer is ready to start optimization.
+     *
+     * @return true if this optimizer is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L170" title="1 of 4 branches missed.">        return super.isReady() &amp;&amp; mseRule != null;</span>
+    }
+
+    @Override
+    protected double evaluateMse(final double accelerometerMse, final double gyroscopeMse) {
+<span class="fc" id="L175">        return mseRule.evaluate(accelerometerMse, gyroscopeMse);</span>
+    }
+
+    @Override
+    protected double[] getInitialAvgAngularSpeed() {
+<span class="fc" id="L180">        return generator.getInitialAvgAngularSpeedTriad().getValuesAsArray();</span>
+    }
+
+    @Override
+    protected double getMeasuredGyroscopeBaseNoiseLevelRootPsd() {
+<span class="fc" id="L185">        return generator.getGyroscopeBaseNoiseLevelRootPsd();</span>
+    }
+
+    /**
+     * Initializes accelerometer + gyroscope measurement generator to convert timed
+     * body kinematics measurements after interval detection into measurements and
+     * sequences used for accelerometer and gyroscope calibration.
+     */
+    private void initialize() {
+<span class="fc" id="L194">        final var generatorListener = new AccelerometerAndGyroscopeMeasurementsGeneratorListener() {</span>
+            @Override
+            public void onInitializationStarted(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L199">            }</span>
+
+            @Override
+            public void onInitializationCompleted(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator,
+                    final double accelerometerBaseNoiseLevel) {
+                // not needed
+<span class="fc" id="L206">            }</span>
+
+            @Override
+            public void onError(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator,
+                    final TriadStaticIntervalDetector.ErrorReason reason) {
+                // not needed
+<span class="nc" id="L213">            }</span>
+
+            @Override
+            public void onStaticIntervalDetected(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L219">            }</span>
+
+            @Override
+            public void onDynamicIntervalDetected(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L225">            }</span>
+
+            @Override
+            public void onStaticIntervalSkipped(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L231">            }</span>
+
+            @Override
+            public void onDynamicIntervalSkipped(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L237">            }</span>
+
+            @Override
+            public void onGeneratedAccelerometerMeasurement(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator,
+                    final StandardDeviationBodyKinematics measurement) {
+<span class="fc" id="L243">                addAccelerometerMeasurement(measurement);</span>
+<span class="fc" id="L244">            }</span>
+
+            @Override
+            public void onGeneratedGyroscopeMeasurement(
+                    final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator,
+                    final BodyKinematicsSequence&lt;StandardDeviationTimedBodyKinematics&gt; sequence) {
+<span class="fc" id="L250">                addGyroscopeSequence(sequence);</span>
+<span class="fc" id="L251">            }</span>
+
+            @Override
+            public void onReset(final AccelerometerAndGyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L256">            }</span>
+        };
+
+<span class="fc" id="L259">        generator = new AccelerometerAndGyroscopeMeasurementsGenerator(generatorListener);</span>
+<span class="fc" id="L260">        setMeasurementsGeneratorAdapter(new AccelerometerAndGyroscopeMeasurementsGeneratorAdapter(generator));</span>
+<span class="fc" id="L261">    }</span>
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

@@ -1,0 +1,954 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>IntervalDetectorThresholdFactorOptimizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">IntervalDetectorThresholdFactorOptimizer.java</span></div><h1>IntervalDetectorThresholdFactorOptimizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2021 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.calibration.AccelerometerNoiseRootPsdSource;
+import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+import com.irurueta.units.Acceleration;
+import com.irurueta.units.AccelerationUnit;
+import com.irurueta.units.Time;
+
+/**
+ * Optimizes the threshold factor for interval detection of accelerometer, gyroscope and/or magnetometer data based
+ * on results of accelerometers, gyroscopes or magnetometers calibration.
+ *
+ * @param &lt;T&gt; type of data to be used as input for this optimizer.
+ * @param &lt;S&gt; type of data source for this optimizer.
+ */
+public abstract class IntervalDetectorThresholdFactorOptimizer&lt;T,
+        S extends IntervalDetectorThresholdFactorOptimizerDataSource&lt;T&gt;&gt; implements AccelerometerNoiseRootPsdSource {
+
+    /**
+     * Default amount of progress variation before notifying a change in optimization progress.
+     * By default, this is set to 5%.
+     */
+    public static final float DEFAULT_PROGRESS_DELTA = 0.05f;
+
+    /**
+     * Minimum allowed value for progress delta.
+     */
+    public static final float MIN_PROGRESS_DELTA = 0.0f;
+
+    /**
+     * Maximum allowed value for progress delta.
+     */
+    public static final float MAX_PROGRESS_DELTA = 1.0f;
+
+    /**
+     * Default minimum threshold factor.
+     * Like imu_tk {@code th_mult} sweep, it is expressed in terms of the variance norm statistic of
+     * {@code TriadStaticIntervalDetector} (1.12.1). Values for earlier versions (standard deviation norm
+     * statistic) correspond roughly to {@code k^2}.
+     */
+    public static final double DEFAULT_MIN_THRESHOLD_FACTOR = 2.0;
+
+    /**
+     * Default maximum threshold factor.
+     * Like imu_tk {@code th_mult} sweep, it is expressed in terms of the variance norm statistic of
+     * {@code TriadStaticIntervalDetector} (1.12.1). Values for earlier versions (standard deviation norm
+     * statistic) correspond roughly to {@code k^2}.
+     */
+    public static final double DEFAULT_MAX_THRESHOLD_FACTOR = 10.0;
+
+    /**
+     * Tolerance, relative to the step, used to decide whether the threshold factor range is a
+     * multiple of the step of an exhaustive search.
+     */
+    private static final double EXHAUSTIVE_STEP_TOLERANCE = 1e-9;
+
+    /**
+     * Retrieves data for this optimizer.
+     */
+    protected S dataSource;
+
+    /**
+     * Indicates whether this optimizer is running or not.
+     */
+    protected boolean running;
+
+    /**
+     * Minimum Mean Square Error that has been found.
+     */
+    protected double minMse;
+
+    /**
+     * Optimal threshold factor that has been found.
+     */
+    protected double optimalThresholdFactor;
+
+    /**
+     * Listener that notifies events generated by this optimizer.
+     */
+    protected IntervalDetectorThresholdFactorOptimizerListener&lt;T, S&gt; listener;
+
+    /**
+     * Amount of progress variation before notifying a progress change during optimization.
+     */
+<span class="fc" id="L103">    protected float progressDelta = DEFAULT_PROGRESS_DELTA;</span>
+
+    /**
+     * Current progress of optimization.
+     */
+    protected float progress;
+
+    /**
+     * Previously notified progress of optimization.
+     */
+    protected float previousProgress;
+
+    /**
+     * Minimum threshold factor.
+     */
+<span class="fc" id="L118">    protected double minThresholdFactor = DEFAULT_MIN_THRESHOLD_FACTOR;</span>
+
+    /**
+     * Maximum threshold factor.
+     */
+<span class="fc" id="L123">    protected double maxThresholdFactor = DEFAULT_MAX_THRESHOLD_FACTOR;</span>
+
+    /**
+     * Gives access to the measurements generator used to detect intervals.
+     */
+    private MeasurementsGeneratorAdapter&lt;T&gt; generatorAdapter;
+
+    /**
+     * Accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found expressed in
+     * (m/s^2)^2.
+     * This is the variance-based noise level of the accelerometer measurements
+     * during the initialization phase (the norm of the per-axis variances).
+     */
+    private double baseNoiseLevel;
+
+    /**
+     * Accelerometer base noise level root PSD (Power Spectral Density) expressed
+     * in (m * s^-1.5) of the best solution that has been found.
+     * This is computed from the standard deviation norm of the initialization
+     * period, not from the variance-based base noise level.
+     */
+    private double baseNoiseLevelRootPsd;
+
+    /**
+     * Threshold to determine static/dynamic period changes expressed in
+     * (m/s^2)^2 for the best calibration solution that has been found.
+     * The threshold is variance-based (base noise level times threshold factor).
+     */
+    private double threshold;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L157">    protected IntervalDetectorThresholdFactorOptimizer() {</span>
+<span class="fc" id="L158">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     */
+<span class="fc" id="L165">    protected IntervalDetectorThresholdFactorOptimizer(final S dataSource) {</span>
+<span class="fc" id="L166">        this.dataSource = dataSource;</span>
+<span class="fc" id="L167">    }</span>
+
+    /**
+     * Gets instance in charge of retrieving data for this optimizer.
+     *
+     * @return instance in charge of retrieving data for this optimizer.
+     */
+    public S getDataSource() {
+<span class="fc" id="L175">        return dataSource;</span>
+    }
+
+    /**
+     * Sets an instance in charge of retrieving data for this optimizer.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setDataSource(final S dataSource) throws LockedException {
+<span class="fc bfc" id="L185" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L186">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L189">        this.dataSource = dataSource;</span>
+<span class="fc" id="L190">    }</span>
+
+    /**
+     * Gets a listener that notifies events generated by this optimizer.
+     *
+     * @return listener that notifies events generated by this optimizer.
+     */
+    public IntervalDetectorThresholdFactorOptimizerListener&lt;T, S&gt; getListener() {
+<span class="fc" id="L198">        return listener;</span>
+    }
+
+    /**
+     * Sets a listener that notifies events generated by this optimizer.
+     *
+     * @param listener listener that notifies events generated by this optimizer.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setListener(final IntervalDetectorThresholdFactorOptimizerListener&lt;T, S&gt; listener)
+            throws LockedException {
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L210">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L213">        this.listener = listener;</span>
+<span class="fc" id="L214">    }</span>
+
+    /**
+     * Returns the amount of progress variation before notifying a progress change during
+     * optimization.
+     *
+     * @return amount of progress variation before notifying a progress change during
+     * optimization.
+     */
+    public float getProgressDelta() {
+<span class="fc" id="L224">        return progressDelta;</span>
+    }
+
+    /**
+     * Sets the amount of progress variation before notifying a progress change during
+     * optimization.
+     *
+     * @param progressDelta amount of progress variation before notifying a progress
+     *                      change during optimization.
+     * @throws IllegalArgumentException if the progress delta is less than zero or greater than 1.
+     * @throws LockedException          if optimizer is currently running.
+     */
+    public void setProgressDelta(final float progressDelta) throws LockedException {
+<span class="pc bpc" id="L237" title="1 of 2 branches missed.">        if (running) {</span>
+<span class="nc" id="L238">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L240" title="All 4 branches covered.">        if (progressDelta &lt; MIN_PROGRESS_DELTA || progressDelta &gt; MAX_PROGRESS_DELTA) {</span>
+<span class="fc" id="L241">            throw new IllegalArgumentException();</span>
+        }
+<span class="fc" id="L243">        this.progressDelta = progressDelta;</span>
+<span class="fc" id="L244">    }</span>
+
+    /**
+     * Indicates whether this optimizer is busy optimizing a threshold factor.
+     *
+     * @return true if optimizer is busy, false otherwise.
+     */
+    public boolean isRunning() {
+<span class="fc" id="L252">        return running;</span>
+    }
+
+    /**
+     * Indicates whether this optimizer is ready to start optimization.
+     *
+     * @return true if this optimizer is ready, false otherwise.
+     */
+    public boolean isReady() {
+<span class="fc bfc" id="L261" title="All 2 branches covered.">        return dataSource != null;</span>
+    }
+
+    /**
+     * Gets minimum Mean Square Error that has been found for calibration.
+     *
+     * @return minimum Mean Square Error that has been found.
+     */
+    public double getMinMse() {
+<span class="fc" id="L270">        return minMse;</span>
+    }
+
+    /**
+     * Gets the optimal threshold factor that has been found.
+     *
+     * @return optimal threshold factor that has been found.
+     */
+    public double getOptimalThresholdFactor() {
+<span class="fc" id="L279">        return optimalThresholdFactor;</span>
+    }
+
+    /**
+     * Gets the minimum threshold factor.
+     *
+     * @return minimum threshold factor.
+     */
+    public double getMinThresholdFactor() {
+<span class="fc" id="L288">        return minThresholdFactor;</span>
+    }
+
+    /**
+     * Gets the maximum threshold factor.
+     *
+     * @return maximum threshold factor.
+     */
+    public double getMaxThresholdFactor() {
+<span class="fc" id="L297">        return maxThresholdFactor;</span>
+    }
+
+    /**
+     * Sets a range of threshold factor values to get an optimized
+     * threshold factor value.
+     *
+     * @param minFactor minimum threshold.
+     * @param maxFactor maximum threshold.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if either minimum or maximum values are
+     *                                  negative, or if the minimum value is larger
+     *                                  than the maximum one.
+     */
+    public void setThresholdFactorRange(final double minFactor, final double maxFactor)
+            throws LockedException {
+<span class="fc bfc" id="L313" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L314">            throw new LockedException();</span>
+        }
+<span class="fc bfc" id="L316" title="All 6 branches covered.">        if (minFactor &lt; 0.0 || maxFactor &lt; 0.0 || minFactor &gt;= maxFactor) {</span>
+<span class="fc" id="L317">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L320">        this.minThresholdFactor = minFactor;</span>
+<span class="fc" id="L321">        this.maxThresholdFactor = maxFactor;</span>
+<span class="fc" id="L322">    }</span>
+
+    /**
+     * Gets the time interval between input measurements provided to the
+     * {@link #getDataSource()} expressed in seconds (s).
+     *
+     * @return time interval between input measurements.
+     */
+    public double getTimeInterval() {
+<span class="fc" id="L331">        return generatorAdapter.getTimeInterval();</span>
+    }
+
+    /**
+     * Sets time interval between input measurements provided to the
+     * {@link #getDataSource()} expressed in seconds (s).
+     *
+     * @param timeInterval time interval between input measurements.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is negative.
+     */
+    public void setTimeInterval(final double timeInterval) throws LockedException {
+<span class="fc bfc" id="L343" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L344">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L347">        generatorAdapter.setTimeInterval(timeInterval);</span>
+<span class="fc" id="L348">    }</span>
+
+    /**
+     * Gets the time interval between input measurements provided to the
+     * {@link #getDataSource()}.
+     *
+     * @return time interval between input measurements.
+     */
+    public Time getTimeIntervalAsTime() {
+<span class="fc" id="L357">        return generatorAdapter.getTimeIntervalAsTime();</span>
+    }
+
+    /**
+     * Gets the time interval between input measurements provided to the
+     * {@link #getDataSource()}.
+     *
+     * @param result instance where the time interval will be stored.
+     */
+    public void getTimeIntervalAsTime(final Time result) {
+<span class="fc" id="L367">        generatorAdapter.getTimeIntervalAsTime(result);</span>
+<span class="fc" id="L368">    }</span>
+
+    /**
+     * Sets time interval between input measurements provided to the
+     * {@link #getDataSource()}.
+     *
+     * @param timeInterval time interval between input measurements.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is negative.
+     */
+    public void setTimeInterval(final Time timeInterval) throws LockedException {
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L380">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L383">        generatorAdapter.setTimeInterval(timeInterval);</span>
+<span class="fc" id="L384">    }</span>
+
+    /**
+     * Gets minimum number of input measurements provided to the
+     * {@link #getDataSource()} required in a static interval to be taken
+     * into account.
+     * Smaller static intervals will be discarded.
+     *
+     * @return a minimum number of input measurements required in a static interval
+     * to be taken into account.
+     */
+    public int getMinStaticSamples() {
+<span class="fc" id="L396">        return generatorAdapter.getMinStaticSamples();</span>
+    }
+
+    /**
+     * Sets minimum number of input measurements provided to the
+     * {@link #getDataSource()} required in a static interval to be taken
+     * into account.
+     * Smaller static intervals will be discarded.
+     *
+     * @param minStaticSamples a minimum number of input measurements required in
+     *                         a static interval to be taken into account.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is less than 2.
+     */
+    public void setMinStaticSamples(final int minStaticSamples) throws LockedException {
+<span class="fc bfc" id="L411" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L412">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L415">        generatorAdapter.setMinStaticSamples(minStaticSamples);</span>
+<span class="fc" id="L416">    }</span>
+
+    /**
+     * Gets maximum number of input measurements provided to the
+     * {@link #getDataSource()} allowed in dynamic intervals.
+     *
+     * @return maximum number of input measurements allowed in dynamic intervals.
+     */
+    public int getMaxDynamicSamples() {
+<span class="fc" id="L425">        return generatorAdapter.getMaxDynamicSamples();</span>
+    }
+
+    /**
+     * Sets maximum number of input measurements provided to the
+     * {@link #getDataSource()} allowed in dynamic intervals.
+     *
+     * @param maxDynamicSamples maximum number of input measurements allowed in
+     *                          dynamic intervals.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is less than 2.
+     */
+    public void setMaxDynamicSamples(final int maxDynamicSamples) throws LockedException {
+<span class="fc bfc" id="L438" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L439">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L442">        generatorAdapter.setMaxDynamicSamples(maxDynamicSamples);</span>
+<span class="fc" id="L443">    }</span>
+
+    /**
+     * Gets length of number of input measurements provided to the
+     * {@link #getDataSource()} to keep within the window being processed
+     * to determine instantaneous accelerometer noise level.
+     *
+     * @return length of input measurements to keep within the window.
+     */
+    public int getWindowSize() {
+<span class="fc" id="L453">        return generatorAdapter.getWindowSize();</span>
+    }
+
+    /**
+     * Sets length of number of input measurements provided to the
+     * {@link #getDataSource()} to keep within the window being processed
+     * to determine instantaneous noise level.
+     * Window size must always be larger than the allowed minimum value, which is 2
+     * and must have an odd value.
+     *
+     * @param windowSize length of number of samples to keep within the window.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is not valid.
+     */
+    public void setWindowSize(final int windowSize) throws LockedException {
+<span class="fc bfc" id="L468" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L469">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L472">        generatorAdapter.setWindowSize(windowSize);</span>
+<span class="fc" id="L473">    }</span>
+
+    /**
+     * Gets number of input measurements provided to the
+     * {@link #getDataSource()} to be processed initially while keeping the sensor
+     * static to find the base noise level when the device is static.
+     *
+     * @return number of samples to be processed initially.
+     */
+    public int getInitialStaticSamples() {
+<span class="fc" id="L483">        return generatorAdapter.getInitialStaticSamples();</span>
+    }
+
+    /**
+     * Sets number of input parameters provided to the {@link #getDataSource()}
+     * to be processed initially while keeping the sensor static to
+     * find the base noise level when the device is static.
+     *
+     * @param initialStaticSamples number of samples ot be processed initially.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is less than
+     *                                  {@link TriadStaticIntervalDetector#MINIMUM_INITIAL_STATIC_SAMPLES}.
+     */
+    public void setInitialStaticSamples(final int initialStaticSamples) throws LockedException {
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L498">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L501">        generatorAdapter.setInitialStaticSamples(initialStaticSamples);</span>
+<span class="fc" id="L502">    }</span>
+
+    /**
+     * Gets factor to determine that a sudden movement has occurred during
+     * initialization if instantaneous noise level exceeds accumulated noise
+     * level by this factor amount.
+     * This factor is unit-less.
+     *
+     * @return factor to determine that a sudden movement has occurred.
+     */
+    public double getInstantaneousNoiseLevelFactor() {
+<span class="fc" id="L513">        return generatorAdapter.getInstantaneousNoiseLevelFactor();</span>
+    }
+
+    /**
+     * Sets factor to determine that a sudden movement has occurred during
+     * initialization if instantaneous noise level exceeds accumulated noise
+     * level by this factor amount.
+     * This factor is unit-less.
+     *
+     * @param instantaneousNoiseLevelFactor factor to determine that a sudden
+     *                                      movement has occurred during
+     *                                      initialization.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setInstantaneousNoiseLevelFactor(final double instantaneousNoiseLevelFactor) throws LockedException {
+<span class="fc bfc" id="L529" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L530">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L533">        generatorAdapter.setInstantaneousNoiseLevelFactor(instantaneousNoiseLevelFactor);</span>
+<span class="fc" id="L534">    }</span>
+
+    /**
+     * Gets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     * This threshold is expressed in meters per squared second (m/s^2).
+     *
+     * @return overall absolute threshold to determine whether there has been
+     * excessive motion.
+     */
+    public double getBaseNoiseLevelAbsoluteThreshold() {
+<span class="fc" id="L545">        return generatorAdapter.getBaseNoiseLevelAbsoluteThreshold();</span>
+    }
+
+    /**
+     * Sets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     * This threshold is expressed in meters per squared second (m/s^2).
+     *
+     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
+     *                                        determine whether there has been
+     *                                        excessive motion.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setBaseNoiseLevelAbsoluteThreshold(final double baseNoiseLevelAbsoluteThreshold)
+            throws LockedException {
+<span class="fc bfc" id="L561" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L562">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L565">        generatorAdapter.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);</span>
+<span class="fc" id="L566">    }</span>
+
+    /**
+     * Gets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     *
+     * @return overall absolute threshold to determine whether there has been
+     * excessive motion.
+     */
+    public Acceleration getBaseNoiseLevelAbsoluteThresholdAsMeasurement() {
+<span class="fc" id="L576">        return generatorAdapter.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();</span>
+    }
+
+    /**
+     * Gets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     *
+     * @param result instance where the result will be stored.
+     */
+    public void getBaseNoiseLevelAbsoluteThresholdAsMeasurement(final Acceleration result) {
+<span class="fc" id="L586">        generatorAdapter.getBaseNoiseLevelAbsoluteThresholdAsMeasurement(result);</span>
+<span class="fc" id="L587">    }</span>
+
+    /**
+     * Sets the overall absolute threshold to determine whether there has been
+     * excessive motion during the whole initialization phase.
+     *
+     * @param baseNoiseLevelAbsoluteThreshold overall absolute threshold to
+     *                                        determine whether there has been
+     *                                        excessive motion.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if provided value is zero or negative.
+     */
+    public void setBaseNoiseLevelAbsoluteThreshold(final Acceleration baseNoiseLevelAbsoluteThreshold)
+            throws LockedException {
+<span class="fc bfc" id="L601" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L602">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L605">        generatorAdapter.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);</span>
+<span class="fc" id="L606">    }</span>
+
+    /**
+     * Gets accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found expressed in
+     * (m/s^2)^2.
+     * This is the variance-based noise level of the accelerometer measurements
+     * during the initialization phase (the norm of the per-axis variances).
+     *
+     * @return accelerometer base noise level of the best solution that has been
+     * found.
+     */
+    public double getAccelerometerBaseNoiseLevel() {
+<span class="fc" id="L619">        return baseNoiseLevel;</span>
+    }
+
+    /**
+     * Gets accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found.
+     * The returned measurement is the square root of the variance-based base
+     * noise level, so that it is expressed in acceleration units.
+     *
+     * @return accelerometer base noise level of the best solution that has been
+     * found.
+     */
+    public Acceleration getAccelerometerBaseNoiseLevelAsMeasurement() {
+<span class="fc" id="L632">        return createMeasurement(Math.sqrt(baseNoiseLevel), getDefaultUnit());</span>
+    }
+
+    /**
+     * Gets accelerometer base noise level that has been detected during
+     * initialization of the best solution that has been found.
+     * The returned measurement is the square root of the variance-based base
+     * noise level, so that it is expressed in acceleration units.
+     *
+     * @param result instance where the result will be stored.
+     */
+    public void getAccelerometerBaseNoiseLevelAsMeasurement(final Acceleration result) {
+<span class="fc" id="L644">        result.setValue(Math.sqrt(baseNoiseLevel));</span>
+<span class="fc" id="L645">        result.setUnit(getDefaultUnit());</span>
+<span class="fc" id="L646">    }</span>
+
+    /**
+     * Gets accelerometer base noise level PSD (Power Spectral Density)
+     * expressed in (m^2 * s^-3) of the best solution that has been found.
+     *
+     * @return accelerometer base noise level PSD of the best solution that has
+     * been found.
+     */
+    public double getAccelerometerBaseNoiseLevelPsd() {
+<span class="fc" id="L656">        return baseNoiseLevelRootPsd * baseNoiseLevelRootPsd;</span>
+    }
+
+    /**
+     * Gets accelerometer base noise level root PSD (Power Spectral Density)
+     * expressed in (m * s^-1.5) of the best solution that has been found.
+     *
+     * @return accelerometer base noise level root PSD of the best solution that has
+     * been found.
+     */
+    @Override
+    public double getAccelerometerBaseNoiseLevelRootPsd() {
+<span class="fc" id="L668">        return baseNoiseLevelRootPsd;</span>
+    }
+
+    /**
+     * Gets the threshold to determine static/dynamic period changes expressed in
+     * (m/s^2)^2 for the best calibration solution that has been found.
+     * The threshold is variance-based (base noise level times threshold factor).
+     *
+     * @return threshold to determine static/dynamic period changes for the best
+     * solution.
+     */
+    public double getThreshold() {
+<span class="fc" id="L680">        return threshold;</span>
+    }
+
+    /**
+     * Gets the threshold to determine static/dynamic period changes for the best
+     * calibration solution that has been found.
+     * The returned measurement is the square root of the variance-based
+     * threshold, so that it is expressed in acceleration units.
+     *
+     * @return threshold to determine static/dynamic period changes for the best
+     * solution.
+     */
+    public Acceleration getThresholdAsMeasurement() {
+<span class="fc" id="L693">        return createMeasurement(Math.sqrt(threshold), getDefaultUnit());</span>
+    }
+
+    /**
+     * Get the threshold to determine static/dynamic period changes for the best
+     * calibration solution that has been found.
+     * The returned measurement is the square root of the variance-based
+     * threshold, so that it is expressed in acceleration units.
+     *
+     * @param result instance where the result will be stored.
+     */
+    public void getThresholdAsMeasurement(final Acceleration result) {
+<span class="fc" id="L705">        result.setValue(Math.sqrt(threshold));</span>
+<span class="fc" id="L706">        result.setUnit(getDefaultUnit());</span>
+<span class="fc" id="L707">    }</span>
+
+    /**
+     * Optimizes the threshold factor for a static interval detector or measurement
+     * generator to minimize MSE (Mean Square Error) of estimated
+     * calibration parameters.
+     *
+     * @return optimized threshold factor.
+     * @throws NotReadyException                                 if this optimizer is not
+     *                                                           ready to start optimization.
+     * @throws LockedException                                   if optimizer is already
+     *                                                           running.
+     * @throws IntervalDetectorThresholdFactorOptimizerException if optimization fails for
+     *                                                           some reason.
+     */
+    public abstract double optimize() throws NotReadyException, LockedException,
+            IntervalDetectorThresholdFactorOptimizerException;
+
+    /**
+     * Checks current progress and notifies if progress has changed significantly.
+     */
+    protected void checkAndNotifyProgress() {
+<span class="fc bfc" id="L729" title="All 4 branches covered.">        if (listener != null &amp;&amp; (progress - previousProgress &gt; progressDelta)) {</span>
+<span class="fc" id="L730">            previousProgress = progress;</span>
+<span class="fc" id="L731">            listener.onOptimizeProgressChange(this, Math.min(progress, 1.0f));</span>
+        }
+<span class="fc" id="L733">    }</span>
+
+    /**
+     * Notifies that optimization progress has reached 100%, unless full progress has already been notified.
+     * This guarantees that listeners receive at least one progress change per successful optimization,
+     * regardless of the configured progress delta or the number of iterations that were needed.
+     */
+    protected void notifyProgressCompleted() {
+<span class="pc bpc" id="L741" title="2 of 4 branches missed.">        if (listener != null &amp;&amp; previousProgress &lt; 1.0f) {</span>
+<span class="fc" id="L742">            progress = 1.0f;</span>
+<span class="fc" id="L743">            previousProgress = 1.0f;</span>
+<span class="fc" id="L744">            listener.onOptimizeProgressChange(this, 1.0f);</span>
+        }
+<span class="fc" id="L746">    }</span>
+
+    /**
+     * Computes the number of threshold factor values that an exhaustive search evaluates
+     * within the provided range using the provided step.
+     * Evaluated values are {@code min + i * step} for every value not exceeding the maximum,
+     * plus the maximum itself when the range is not a multiple of the step, so that both
+     * limits of the range are always evaluated.
+     * The i-th evaluated value must be computed as {@code Math.min(max, min + i * step)}.
+     *
+     * @param minThresholdFactor  minimum threshold factor.
+     * @param maxThresholdFactor  maximum threshold factor.
+     * @param thresholdFactorStep step between consecutive threshold factors.
+     * @return number of threshold factor values to evaluate (at least 1).
+     * @throws IntervalDetectorThresholdFactorOptimizerException if the step is so small for
+     *                                                           the range that the number of
+     *                                                           values cannot be represented.
+     */
+    protected static int computeExhaustiveCount(
+            final double minThresholdFactor, final double maxThresholdFactor, final double thresholdFactorStep)
+            throws IntervalDetectorThresholdFactorOptimizerException {
+<span class="fc" id="L767">        final var ratio = (maxThresholdFactor - minThresholdFactor) / thresholdFactorStep;</span>
+<span class="fc bfc" id="L768" title="All 2 branches covered.">        if (!(ratio &lt; Integer.MAX_VALUE - 2)) {</span>
+            // too many values (or not a number)
+<span class="fc" id="L770">            throw new IntervalDetectorThresholdFactorOptimizerException();</span>
+        }
+<span class="fc bfc" id="L772" title="All 2 branches covered.">        if (ratio &lt;= 0.0) {</span>
+<span class="fc" id="L773">            return 1;</span>
+        }
+
+        // whole steps fitting within the range (tolerance avoids losing the last step because of
+        // floating-point error when the range is a multiple of the step)
+<span class="fc" id="L778">        final var steps = Math.floor(ratio + EXHAUSTIVE_STEP_TOLERANCE);</span>
+        // when the range is not a multiple of the step, the maximum is evaluated as an extra value
+<span class="fc bfc" id="L780" title="All 2 branches covered.">        final var extra = ratio - steps &gt; EXHAUSTIVE_STEP_TOLERANCE ? 1 : 0;</span>
+<span class="fc" id="L781">        return (int) steps + 1 + extra;</span>
+    }
+
+    /**
+     * Initializes progress values.
+     */
+    protected void initProgress() {
+<span class="fc" id="L788">        previousProgress = 0.0f;</span>
+<span class="fc" id="L789">        progress = 0.0f;</span>
+<span class="fc" id="L790">    }</span>
+
+    /**
+     * Evaluates calibration Mean Square Error (MSE) for the provided threshold factor.
+     *
+     * @param thresholdFactor threshold factor to be used for interval detection
+     *                        and measurement generation to be used for
+     *                        calibration.
+     * @return calibration MSE.
+     * @throws LockedException                                   if the generator is busy.
+     * @throws CalibrationException                              if calibration fails.
+     * @throws NotReadyException                                 if the calibrator is not ready.
+     * @throws IntervalDetectorThresholdFactorOptimizerException interval detection failed.
+     */
+    protected abstract double evaluateForThresholdFactor(double thresholdFactor) throws LockedException,
+            CalibrationException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException;
+
+    /**
+     * Sets the adapter giving access to the measurements generator used to detect intervals.
+     *
+     * @param adapter adapter of the measurements generator.
+     */
+    protected void setMeasurementsGeneratorAdapter(final MeasurementsGeneratorAdapter&lt;T&gt; adapter) {
+<span class="fc" id="L813">        generatorAdapter = adapter;</span>
+<span class="fc" id="L814">    }</span>
+
+    /**
+     * Detects static and dynamic intervals on the data provided by the data source using the
+     * provided threshold factor, so that the measurements generator generates the measurements
+     * to be used for calibration.
+     *
+     * @param thresholdFactor threshold factor to be used for interval detection.
+     * @return true if interval detection succeeded, false otherwise.
+     * @throws LockedException if the generator is busy.
+     */
+    protected boolean generateMeasurements(final double thresholdFactor) throws LockedException {
+<span class="fc" id="L826">        generatorAdapter.reset();</span>
+<span class="fc" id="L827">        generatorAdapter.setThresholdFactor(thresholdFactor);</span>
+
+<span class="fc" id="L829">        final var count = dataSource.count();</span>
+<span class="fc bfc" id="L830" title="All 2 branches covered.">        for (var i = 0; i &lt; count; i++) {</span>
+<span class="pc bpc" id="L831" title="1 of 2 branches missed.">            if (!generatorAdapter.process(dataSource.getAt(i))) {</span>
+<span class="nc" id="L832">                return false;</span>
+            }
+        }
+
+<span class="pc bpc" id="L836" title="1 of 2 branches missed.">        return generatorAdapter.getStatus() != TriadStaticIntervalDetector.Status.FAILED;</span>
+    }
+
+    /**
+     * Resets any result kept by a previous optimization, so that a failed
+     * optimization never exposes stale values.
+     */
+    protected void resetResults() {
+<span class="fc" id="L844">        optimalThresholdFactor = 0.0;</span>
+<span class="fc" id="L845">        minMse = Double.MAX_VALUE;</span>
+<span class="fc" id="L846">        baseNoiseLevel = 0.0;</span>
+<span class="fc" id="L847">        baseNoiseLevelRootPsd = 0.0;</span>
+<span class="fc" id="L848">        threshold = 0.0;</span>
+<span class="fc" id="L849">    }</span>
+
+    /**
+     * Keeps the threshold factor, MSE and interval detection results of the best
+     * calibration solution found so far.
+     *
+     * @param mse             Estimated Mean Square Error during calibration.
+     * @param thresholdFactor threshold factor to be kept.
+     */
+    protected void keepBestThresholdFactor(final double mse, final double thresholdFactor) {
+<span class="fc" id="L859">        minMse = mse;</span>
+<span class="fc" id="L860">        optimalThresholdFactor = thresholdFactor;</span>
+
+<span class="fc" id="L862">        baseNoiseLevel = generatorAdapter.getAccelerometerBaseNoiseLevel();</span>
+<span class="fc" id="L863">        baseNoiseLevelRootPsd = generatorAdapter.getAccelerometerBaseNoiseLevelRootPsd();</span>
+<span class="fc" id="L864">        threshold = generatorAdapter.getThreshold();</span>
+<span class="fc" id="L865">    }</span>
+
+    /**
+     * Optimizes the threshold factor by exhaustively evaluating every threshold factor
+     * between the minimum and maximum threshold factors using the provided step.
+     *
+     * @param thresholdFactorStep step to make exhaustive search of threshold values.
+     * @return optimized threshold factor.
+     * @throws NotReadyException                                 if this optimizer is not ready to start optimization.
+     * @throws LockedException                                   if optimizer is already running.
+     * @throws IntervalDetectorThresholdFactorOptimizerException if optimization fails for
+     *                                                           some reason, or if no threshold
+     *                                                           factor produced a valid calibration
+     *                                                           result (in which case no result is kept).
+     */
+    protected double optimizeExhaustively(final double thresholdFactorStep) throws NotReadyException,
+            LockedException, IntervalDetectorThresholdFactorOptimizerException {
+<span class="fc bfc" id="L882" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L883">            throw new LockedException();</span>
+        }
+
+<span class="pc bpc" id="L886" title="1 of 2 branches missed.">        if (!isReady()) {</span>
+<span class="nc" id="L887">            throw new NotReadyException();</span>
+        }
+
+<span class="fc" id="L890">        var hasResult = false;</span>
+<span class="fc" id="L891">        resetResults();</span>
+        try {
+<span class="fc" id="L893">            running = true;</span>
+
+<span class="fc" id="L895">            initProgress();</span>
+<span class="fc" id="L896">            final var count = computeExhaustiveCount(minThresholdFactor, maxThresholdFactor, thresholdFactorStep);</span>
+<span class="fc" id="L897">            final var progressStep = 1.0f / count;</span>
+
+<span class="fc bfc" id="L899" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L900">                listener.onOptimizeStart(this);</span>
+            }
+
+<span class="fc bfc" id="L903" title="All 2 branches covered.">            for (var i = 0; i &lt; count; i++) {</span>
+<span class="fc" id="L904">                final var thresholdFactor = Math.min(maxThresholdFactor,</span>
+                        minThresholdFactor + i * thresholdFactorStep);
+                try {
+<span class="fc bfc" id="L907" title="All 2 branches covered.">                    if (evaluateForThresholdFactor(thresholdFactor) &lt; Double.MAX_VALUE) {</span>
+<span class="fc" id="L908">                        hasResult = true;</span>
+                    }
+<span class="fc" id="L910">                } catch (final Exception ignore) {</span>
+                    // when an error occurs, skip to the next iteration
+<span class="fc" id="L912">                }</span>
+
+<span class="fc" id="L914">                progress += progressStep;</span>
+<span class="fc" id="L915">                checkAndNotifyProgress();</span>
+            }
+
+<span class="fc bfc" id="L918" title="All 2 branches covered.">            if (!hasResult) {</span>
+<span class="fc" id="L919">                throw new IntervalDetectorThresholdFactorOptimizerException();</span>
+            }
+
+<span class="fc bfc" id="L922" title="All 2 branches covered.">            if (listener != null) {</span>
+<span class="fc" id="L923">                listener.onOptimizeEnd(this);</span>
+            }
+
+        } finally {
+<span class="fc" id="L927">            running = false;</span>
+        }
+
+<span class="fc" id="L930">        return optimalThresholdFactor;</span>
+    }
+
+    /**
+     * Creates an acceleration instance using the provided value and unit.
+     *
+     * @param value value of measurement.
+     * @param unit  unit of value.
+     * @return created acceleration.
+     */
+    private Acceleration createMeasurement(final double value, final AccelerationUnit unit) {
+<span class="fc" id="L941">        return new Acceleration(value, unit);</span>
+    }
+
+    /**
+     * Gets the default unit for acceleration, which is meters per
+     * squared second (m/s^2).
+     *
+     * @return default unit for acceleration.
+     */
+    private AccelerationUnit getDefaultUnit() {
+<span class="fc" id="L951">        return AccelerationUnit.METERS_PER_SQUARED_SECOND;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

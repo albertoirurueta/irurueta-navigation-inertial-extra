@@ -1,0 +1,591 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer.java</span></div><h1>AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2021 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.calibration.BodyKinematicsSequence;
+import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationBodyMagneticFluxDensity;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationTimedBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.TimedBodyKinematicsAndMagneticFluxDensity;
+import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerCalibratorMeasurementType;
+import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.generators.AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator;
+import com.irurueta.navigation.inertial.calibration.generators.AccelerometerGyroscopeAndMagnetometerMeasurementsGeneratorListener;
+import com.irurueta.navigation.inertial.calibration.gyroscope.EasyGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeCalibratorMeasurementOrSequenceType;
+import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.KnownBiasGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.UnknownBiasNonLinearGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+import com.irurueta.navigation.inertial.calibration.magnetometer.KnownHardIronMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.MagnetometerCalibratorMeasurementType;
+import com.irurueta.navigation.inertial.calibration.magnetometer.MagnetometerNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.OrderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.QualityScoredMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.UnknownHardIronMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.UnorderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Optimizes the threshold factor for interval detection of accelerometer and gyroscope
+ * data based on results of calibration.
+ * Implementations of this class will attempt to find the best threshold factor
+ * between the provided range of values.
+ * Only accelerometer calibrators based on unknown orientation are supported (in other terms,
+ * calibrators must be {@link AccelerometerNonLinearCalibrator} and must support
+ * {@link AccelerometerCalibratorMeasurementType#STANDARD_DEVIATION_BODY_KINEMATICS}).
+ * Only gyroscope calibrators based on unknown orientation are supported (in other terms,
+ * calibrators must be {@link GyroscopeNonLinearCalibrator} and must support
+ * {@link GyroscopeCalibratorMeasurementOrSequenceType#BODY_KINEMATICS_SEQUENCE}).
+ * Only magnetometer calibrators based on unknown orientation are supported, in other terms,
+ * calibrators must be {@link MagnetometerNonLinearCalibrator} and must support
+ * {@link MagnetometerCalibratorMeasurementType#STANDARD_DEVIATION_BODY_MAGNETIC_FLUX_DENSITY}.
+ * By default, and like the reference paper and imu_tk do, the mean angular rate measured during the
+ * initial static period (see {@link #getInitialStaticSamples()}) is taken as the gyroscope bias and is
+ * applied to the gyroscope calibrator before calibration: it is set as the known bias
+ * ({@link KnownBiasGyroscopeCalibrator}) or as the initial bias of the calibrator
+ * ({@link EasyGyroscopeCalibrator} or {@link UnknownBiasNonLinearGyroscopeCalibrator}). Calibrators implementing neither interface are left
+ * untouched. This behaviour can be disabled with {@link #setInitialGyroscopeBiasUsed(boolean)}, in which
+ * case the bias (or initial bias) provided by the caller is kept as is.
+ * The threshold factor multiplies the noise level estimated from the initial static period to obtain
+ * the threshold used by {@link TriadStaticIntervalDetector}. Since irurueta-navigation-inertial 1.12.1 the
+ * statistic compared against that threshold is the variance norm of the window of samples, in the same way
+ * as imu_tk, whose {@code th_mult} is swept between 2 and 10. Threshold factors tuned for earlier versions,
+ * which used the standard deviation norm statistic, correspond roughly to the square {@code k^2} of the
+ * factor {@code k} used with those versions.
+ */
+public abstract class AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer extends
+        BaseAccelerometerAndGyroscopeIntervalDetectorThresholdFactorOptimizer&lt;
+                TimedBodyKinematicsAndMagneticFluxDensity,
+                AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizerDataSource&gt; {
+
+    /**
+     * Magnetometer calibrator.
+     */
+    private MagnetometerNonLinearCalibrator magnetometerCalibrator;
+
+    /**
+     * A measurement generator for accelerometer, gyroscope and magnetometer calibrators.
+     */
+    private AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator generator;
+
+    /**
+     * Generated measurements to be used for magnetometer calibration.
+     */
+<span class="fc" id="L94">    private final List&lt;StandardDeviationBodyMagneticFluxDensity&gt; magnetometerMeasurements =</span>
+            new ArrayList&lt;&gt;();
+
+    /**
+     * Mapper to convert {@link StandardDeviationBodyMagneticFluxDensity} measurements
+     * into quality scores.
+     */
+<span class="fc" id="L101">    private QualityScoreMapper&lt;StandardDeviationBodyMagneticFluxDensity&gt; magnetometerQualityScoreMapper =</span>
+            new DefaultMagnetometerQualityScoreMapper();
+
+    /**
+     * Rule to convert accelerometer, gyroscope and magnetometer MSE
+     * values into a single global MSE value.
+     */
+<span class="fc" id="L108">    private AccelerometerGyroscopeAndMagnetometerMseRule mseRule =</span>
+            new DefaultAccelerometerGyroscopeAndMagnetometerMseRule();
+
+    /**
+     * Estimated covariance matrix for estimated magnetometer parameters.
+     */
+    private Matrix estimatedMagnetometerCovariance;
+
+    /**
+     * Estimated magnetometer soft-iron matrix containing scale factors
+     * and cross-coupling errors.
+     * This is the product of matrix Tm containing cross-coupling errors and Km
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Km = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Tm = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the accelerometer z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Mm matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     */
+    private Matrix estimatedMagnetometerMm;
+
+    /**
+     * Estimated magnetometer hard-iron biases for each magnetometer axis
+     * expressed in Teslas (T).
+     */
+    private double[] estimatedMagnetometerHardIron;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L167">    protected AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer() {</span>
+<span class="fc" id="L168">        initialize();</span>
+<span class="fc" id="L169">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     */
+    protected AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource) {
+<span class="fc" id="L178">        super(dataSource);</span>
+<span class="fc" id="L179">        initialize();</span>
+<span class="fc" id="L180">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param accelerometerCalibrator an accelerometer calibrator to be used to
+     *                                optimize its Mean Square Error (MSE).
+     * @param gyroscopeCalibrator     a gyroscope calibrator to be used to optimize
+     *                                its Mean Square Error (MSE).
+     * @param magnetometerCalibrator  a magnetometer calibrator to be used to
+     *                                optimize its Mean Square Error (MSE).
+     * @throws IllegalArgumentException if accelerometer calibrator does not use
+     *                                  {@link StandardDeviationBodyKinematics} measurements,
+     *                                  if gyroscope calibrator does not use
+     *                                  {@link BodyKinematicsSequence} sequences of
+     *                                  {@link StandardDeviationTimedBodyKinematics} or
+     *                                  if magnetometer calibrator does not use
+     *                                  {@link StandardDeviationBodyMagneticFluxDensity} measurements.
+     */
+    protected AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerNonLinearCalibrator accelerometerCalibrator,
+            final GyroscopeNonLinearCalibrator gyroscopeCalibrator,
+            final MagnetometerNonLinearCalibrator magnetometerCalibrator) {
+<span class="fc" id="L203">        super(accelerometerCalibrator, gyroscopeCalibrator);</span>
+        try {
+<span class="fc" id="L205">            setMagnetometerCalibrator(magnetometerCalibrator);</span>
+<span class="nc" id="L206">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L208">        }</span>
+<span class="fc" id="L209">        initialize();</span>
+<span class="fc" id="L210">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource              instance in charge of retrieving data for this optimizer.
+     * @param accelerometerCalibrator an accelerometer calibrator to be used to
+     *                                optimize its Mean Square Error (MSE).
+     * @param gyroscopeCalibrator     a gyroscope calibrator to be used to optimize
+     *                                its Mean Square Error (MSE).
+     * @param magnetometerCalibrator  a magnetometer calibrator to be used to
+     *                                optimize its Mean Square Error (MSE).
+     * @throws IllegalArgumentException if accelerometer calibrator does not use
+     *                                  {@link StandardDeviationBodyKinematics} measurements,
+     *                                  if gyroscope calibrator does not use
+     *                                  {@link BodyKinematicsSequence} sequences of
+     *                                  {@link StandardDeviationTimedBodyKinematics} or
+     *                                  if magnetometer calibrator does not use
+     *                                  {@link StandardDeviationBodyMagneticFluxDensity} measurements.
+     */
+    protected AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerGyroscopeAndMagnetometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
+            final AccelerometerNonLinearCalibrator accelerometerCalibrator,
+            final GyroscopeNonLinearCalibrator gyroscopeCalibrator,
+            final MagnetometerNonLinearCalibrator magnetometerCalibrator) {
+<span class="fc" id="L235">        super(dataSource, accelerometerCalibrator, gyroscopeCalibrator);</span>
+        try {
+<span class="fc" id="L237">            setMagnetometerCalibrator(magnetometerCalibrator);</span>
+<span class="nc" id="L238">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L240">        }</span>
+<span class="fc" id="L241">        initialize();</span>
+<span class="fc" id="L242">    }</span>
+
+    /**
+     * Gets provided magnetometer calibrator to be used to optimize its Mean Square Error (MSE).
+     *
+     * @return magnetometer calibrator to be used to optimize its MSE.
+     */
+    public MagnetometerNonLinearCalibrator getMagnetometerCalibrator() {
+<span class="fc" id="L250">        return magnetometerCalibrator;</span>
+    }
+
+    /**
+     * Sets a magnetometer calibrator to be used to optimize its Mean Square Error.
+     *
+     * @param magnetometerCalibrator magnetometer calibrator to be used to optimize its MSE.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if magnetometer calibrator does not use
+     *                                  {@link StandardDeviationBodyMagneticFluxDensity} measurements.
+     */
+    public void setMagnetometerCalibrator(final MagnetometerNonLinearCalibrator magnetometerCalibrator)
+            throws LockedException {
+<span class="pc bpc" id="L263" title="1 of 2 branches missed.">        if (running) {</span>
+<span class="nc" id="L264">            throw new LockedException();</span>
+        }
+
+<span class="pc bpc" id="L267" title="1 of 4 branches missed.">        if (magnetometerCalibrator != null &amp;&amp; magnetometerCalibrator.getMeasurementType()</span>
+                != MagnetometerCalibratorMeasurementType.STANDARD_DEVIATION_BODY_MAGNETIC_FLUX_DENSITY) {
+<span class="fc" id="L269">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L272">        this.magnetometerCalibrator = magnetometerCalibrator;</span>
+<span class="fc" id="L273">    }</span>
+
+    /**
+     * Gets mapper to convert {@link StandardDeviationBodyMagneticFluxDensity} magnetometer
+     * measurements into quality scores.
+     *
+     * @return mapper to convert magnetometer measurements into quality scores.
+     */
+    public QualityScoreMapper&lt;StandardDeviationBodyMagneticFluxDensity&gt; getMagnetometerQualityScoreMapper() {
+<span class="fc" id="L282">        return magnetometerQualityScoreMapper;</span>
+    }
+
+    /**
+     * Sets mapper to convert {@link StandardDeviationBodyMagneticFluxDensity} magnetometer
+     * measurements into quality scores.
+     *
+     * @param magnetometerQualityScoreMapper mapper to convert magnetometer measurements into
+     *                                       quality scores.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setMagnetometerQualityScoreMapper(
+            final QualityScoreMapper&lt;StandardDeviationBodyMagneticFluxDensity&gt; magnetometerQualityScoreMapper)
+            throws LockedException {
+<span class="pc bpc" id="L296" title="1 of 2 branches missed.">        if (running) {</span>
+<span class="nc" id="L297">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L300">        this.magnetometerQualityScoreMapper = magnetometerQualityScoreMapper;</span>
+<span class="fc" id="L301">    }</span>
+
+    /**
+     * Gets rule to convert accelerometer, gyroscope and magnetometer
+     * MSE values into a single global MSE value.
+     *
+     * @return rule to convert accelerometer, gyroscope and
+     * magnetometer MSE values into a single global MSE value.
+     */
+    public AccelerometerGyroscopeAndMagnetometerMseRule getMseRule() {
+<span class="fc" id="L311">        return mseRule;</span>
+    }
+
+    /**
+     * Sets rule to convert accelerometer, gyroscope and magnetometer
+     * MSE values into a single global MSE value.
+     *
+     * @param mseRule rule to convert accelerometer, gyroscope and
+     *                magnetometer MSE values into a single global
+     *                MSE value.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setMseRule(final AccelerometerGyroscopeAndMagnetometerMseRule mseRule) throws LockedException {
+<span class="pc bpc" id="L324" title="1 of 2 branches missed.">        if (running) {</span>
+<span class="nc" id="L325">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L328">        this.mseRule = mseRule;</span>
+<span class="fc" id="L329">    }</span>
+
+    /**
+     * Indicates whether this optimizer is ready to start optimization.
+     *
+     * @return true if this optimizer is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="pc bpc" id="L338" title="1 of 8 branches missed.">        return super.isReady() &amp;&amp; magnetometerCalibrator != null</span>
+                &amp;&amp; magnetometerQualityScoreMapper != null
+                &amp;&amp; mseRule != null;
+    }
+
+    /**
+     * Gets the array containing x,y,z components of estimated magnetometer
+     * hard-iron biases expressed in Teslas (T).
+     *
+     * @return array containing x,y,z components of estimated magnetometer
+     * hard-iron biases.
+     */
+    public double[] getEstimatedMagnetometerHardIron() {
+<span class="fc bfc" id="L351" title="All 2 branches covered.">        return estimatedMagnetometerHardIron != null ? estimatedMagnetometerHardIron.clone() : null;</span>
+    }
+
+    /**
+     * Gets estimated magnetometer soft-iron matrix containing scale factors
+     * and cross-coupling errors.
+     * This is the product of matrix Tm containing cross-coupling errors and Km
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Km = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Tm = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the accelerometer z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Mm matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     *
+     * @return estimated magnetometer soft-iron scale factors and cross-coupling errors,
+     * or null if not available.
+     */
+    public Matrix getEstimatedMagnetometerMm() {
+<span class="fc bfc" id="L398" title="All 2 branches covered.">        return estimatedMagnetometerMm != null ? new Matrix(estimatedMagnetometerMm) : null;</span>
+    }
+
+    @Override
+    protected void clearAdditionalMeasurements() {
+<span class="fc" id="L403">        magnetometerMeasurements.clear();</span>
+<span class="fc" id="L404">    }</span>
+
+    @Override
+    protected boolean hasEnoughAdditionalMeasurements() {
+<span class="pc bpc" id="L408" title="1 of 2 branches missed.">        return magnetometerMeasurements.size() &gt;= magnetometerCalibrator.getMinimumRequiredMeasurements();</span>
+    }
+
+    @Override
+    protected void setAdditionalCalibratorMeasurements() throws LockedException,
+            IntervalDetectorThresholdFactorOptimizerException {
+<span class="pc bpc" id="L414" title="1 of 2 branches missed.">        switch (magnetometerCalibrator.getMeasurementType()) {</span>
+            case STANDARD_DEVIATION_BODY_MAGNETIC_FLUX_DENSITY:
+<span class="fc bfc" id="L416" title="All 2 branches covered.">                if (magnetometerCalibrator.isOrderedMeasurementsRequired()) {</span>
+<span class="fc" id="L417">                    final var calibrator = (OrderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator)</span>
+                            magnetometerCalibrator;
+
+<span class="fc" id="L420">                    calibrator.setMeasurements(magnetometerMeasurements);</span>
+<span class="fc" id="L421">                } else {</span>
+<span class="fc" id="L422">                    final var calibrator = (UnorderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator)</span>
+                            magnetometerCalibrator;
+
+<span class="fc" id="L425">                    calibrator.setMeasurements(magnetometerMeasurements);</span>
+                }
+
+<span class="fc bfc" id="L428" title="All 2 branches covered.">                if (magnetometerCalibrator.isQualityScoresRequired()) {</span>
+<span class="fc" id="L429">                    final var calibrator = (QualityScoredMagnetometerCalibrator) magnetometerCalibrator;</span>
+
+<span class="fc" id="L431">                    final var size = magnetometerMeasurements.size();</span>
+<span class="fc" id="L432">                    final var qualityScores = new double[size];</span>
+<span class="fc bfc" id="L433" title="All 2 branches covered.">                    for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L434">                        qualityScores[i] = magnetometerQualityScoreMapper.map(magnetometerMeasurements.get(i));</span>
+                    }
+<span class="fc" id="L436">                    calibrator.setQualityScores(qualityScores);</span>
+<span class="fc" id="L437">                }</span>
+                break;
+            case FRAME_BODY_MAGNETIC_FLUX_DENSITY, STANDARD_DEVIATION_FRAME_BODY_MAGNETIC_FLUX_DENSITY:
+                // Throw exception. Cannot use frames
+            default:
+<span class="nc" id="L442">                throw new IntervalDetectorThresholdFactorOptimizerException();</span>
+        }
+<span class="fc" id="L444">    }</span>
+
+    @Override
+    protected void calibrateAdditionalSensors() throws LockedException, CalibrationException, NotReadyException {
+<span class="fc" id="L448">        magnetometerCalibrator.calibrate();</span>
+<span class="fc" id="L449">    }</span>
+
+    @Override
+    protected double evaluateMse(final double accelerometerMse, final double gyroscopeMse) {
+<span class="fc" id="L453">        final var magnetometerMse = magnetometerCalibrator.getEstimatedMse();</span>
+<span class="pc bpc" id="L454" title="1 of 2 branches missed.">        if (!Double.isFinite(magnetometerMse)) {</span>
+            // a calibration without a finite error is not a valid result, whatever the MSE rule is
+<span class="nc" id="L456">            return Double.MAX_VALUE;</span>
+        }
+
+<span class="fc" id="L459">        return mseRule.evaluate(accelerometerMse, gyroscopeMse, magnetometerMse);</span>
+    }
+
+    @Override
+    protected double[] getInitialAvgAngularSpeed() {
+<span class="fc" id="L464">        return generator.getInitialAvgAngularSpeedTriad().getValuesAsArray();</span>
+    }
+
+    @Override
+    protected double getMeasuredGyroscopeBaseNoiseLevelRootPsd() {
+<span class="fc" id="L469">        return generator.getGyroscopeBaseNoiseLevelRootPsd();</span>
+    }
+
+    @Override
+    protected void keepAdditionalBestResult() {
+<span class="fc bfc" id="L474" title="All 2 branches covered.">        if (estimatedMagnetometerCovariance == null) {</span>
+<span class="fc" id="L475">            estimatedMagnetometerCovariance = new Matrix(magnetometerCalibrator.getEstimatedCovariance());</span>
+        } else {
+<span class="fc" id="L477">            estimatedMagnetometerCovariance.copyFrom(magnetometerCalibrator.getEstimatedCovariance());</span>
+        }
+<span class="fc bfc" id="L479" title="All 2 branches covered.">        if (estimatedMagnetometerMm == null) {</span>
+<span class="fc" id="L480">            estimatedMagnetometerMm = new Matrix(magnetometerCalibrator.getEstimatedMm());</span>
+        } else {
+<span class="fc" id="L482">            estimatedMagnetometerMm.copyFrom(magnetometerCalibrator.getEstimatedMm());</span>
+        }
+<span class="pc bpc" id="L484" title="1 of 2 branches missed.">        if (magnetometerCalibrator instanceof</span>
+<span class="fc" id="L485">                UnknownHardIronMagnetometerCalibrator unknownHardIronMagnetometerCalibrator) {</span>
+<span class="fc" id="L486">            estimatedMagnetometerHardIron = unknownHardIronMagnetometerCalibrator.getEstimatedHardIron();</span>
+<span class="nc bnc" id="L487" title="All 2 branches missed.">        } else if (magnetometerCalibrator instanceof</span>
+<span class="nc" id="L488">                KnownHardIronMagnetometerCalibrator knownHardIronMagnetometerCalibrator) {</span>
+<span class="nc" id="L489">            estimatedMagnetometerHardIron = knownHardIronMagnetometerCalibrator.getHardIron();</span>
+        }
+<span class="fc" id="L491">    }</span>
+
+    /**
+     * Initializes accelerometer, gyroscope and magnetometer measurement generator to
+     * convert {@link TimedBodyKinematicsAndMagneticFluxDensity} measurements after
+     * interval detection into measurements and sequences used for accelerometer,
+     * gyroscope and magnetometer calibration.
+     */
+    private void initialize() {
+<span class="fc" id="L500">        final var generatorListener = new AccelerometerGyroscopeAndMagnetometerMeasurementsGeneratorListener() {</span>
+            @Override
+            public void onInitializationStarted(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L505">            }</span>
+
+            @Override
+            public void onInitializationCompleted(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator,
+                    final double accelerometerBaseNoiseLevel) {
+                // not needed
+<span class="fc" id="L512">            }</span>
+
+            @Override
+            public void onError(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator,
+                    final TriadStaticIntervalDetector.ErrorReason reason) {
+                // not needed
+<span class="nc" id="L519">            }</span>
+
+            @Override
+            public void onStaticIntervalDetected(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L525">            }</span>
+
+            @Override
+            public void onDynamicIntervalDetected(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L531">            }</span>
+
+            @Override
+            public void onStaticIntervalSkipped(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L537">            }</span>
+
+            @Override
+            public void onDynamicIntervalSkipped(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L543">            }</span>
+
+            @Override
+            public void onGeneratedAccelerometerMeasurement(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator,
+                    final StandardDeviationBodyKinematics measurement) {
+<span class="fc" id="L549">                addAccelerometerMeasurement(measurement);</span>
+<span class="fc" id="L550">            }</span>
+
+            @Override
+            public void onGeneratedGyroscopeMeasurement(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator,
+                    final BodyKinematicsSequence&lt;StandardDeviationTimedBodyKinematics&gt; sequence) {
+<span class="fc" id="L556">                addGyroscopeSequence(sequence);</span>
+<span class="fc" id="L557">            }</span>
+
+            @Override
+            public void onGeneratedMagnetometerMeasurement(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator,
+                    final StandardDeviationBodyMagneticFluxDensity measurement) {
+<span class="fc" id="L563">                magnetometerMeasurements.add(measurement);</span>
+<span class="fc" id="L564">            }</span>
+
+            @Override
+            public void onReset(
+                    final AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L570">            }</span>
+        };
+
+<span class="fc" id="L573">        generator = new AccelerometerGyroscopeAndMagnetometerMeasurementsGenerator(generatorListener);</span>
+<span class="fc" id="L574">        setMeasurementsGeneratorAdapter(</span>
+                new AccelerometerGyroscopeAndMagnetometerMeasurementsGeneratorAdapter(generator));
+<span class="fc" id="L576">    }</span>
+
+    /**
+     * Resets any result kept by a previous optimization, so that a failed
+     * optimization never exposes stale values.
+     */
+    @Override
+    protected void resetResults() {
+<span class="fc" id="L584">        super.resetResults();</span>
+<span class="fc" id="L585">        estimatedMagnetometerCovariance = null;</span>
+<span class="fc" id="L586">        estimatedMagnetometerMm = null;</span>
+<span class="fc" id="L587">        estimatedMagnetometerHardIron = null;</span>
+<span class="fc" id="L588">    }</span>
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

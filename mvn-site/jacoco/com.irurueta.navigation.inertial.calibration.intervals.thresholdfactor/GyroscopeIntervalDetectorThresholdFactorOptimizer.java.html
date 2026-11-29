@@ -1,0 +1,653 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>GyroscopeIntervalDetectorThresholdFactorOptimizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">GyroscopeIntervalDetectorThresholdFactorOptimizer.java</span></div><h1>GyroscopeIntervalDetectorThresholdFactorOptimizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2021 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.INSLooselyCoupledKalmanInitializerConfig;
+import com.irurueta.navigation.inertial.INSTightlyCoupledKalmanInitializerConfig;
+import com.irurueta.navigation.inertial.calibration.AccelerometerNoiseRootPsdSource;
+import com.irurueta.navigation.inertial.calibration.BodyKinematicsSequence;
+import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.navigation.inertial.calibration.GyroscopeBiasUncertaintySource;
+import com.irurueta.navigation.inertial.calibration.GyroscopeCalibrationSource;
+import com.irurueta.navigation.inertial.calibration.GyroscopeNoiseRootPsdSource;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationTimedBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.TimedBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.generators.GyroscopeMeasurementsGenerator;
+import com.irurueta.navigation.inertial.calibration.generators.GyroscopeMeasurementsGeneratorListener;
+import com.irurueta.navigation.inertial.calibration.gyroscope.EasyGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeCalibratorMeasurementOrSequenceType;
+import com.irurueta.navigation.inertial.calibration.gyroscope.GyroscopeNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.KnownBiasGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.OrderedBodyKinematicsSequenceGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.QualityScoredGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.RobustEasyGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.UnknownBiasGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.gyroscope.UnknownBiasNonLinearGyroscopeCalibrator;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Optimizes the threshold factor for interval detection of gyroscope data based
+ * on results of calibration.
+ * Implementations of this class will attempt to find the best threshold factor
+ * between the provided range of values.
+ * Only gyroscope calibrators based on unknown orientation are supported (in other terms,
+ * calibrators must be {@link GyroscopeNonLinearCalibrator} and must support
+ * {@link GyroscopeCalibratorMeasurementOrSequenceType#BODY_KINEMATICS_SEQUENCE}).
+ * By default, and like the reference paper and imu_tk do, the mean angular rate measured during the
+ * initial static period (see {@link #getInitialStaticSamples()}) is taken as the gyroscope bias and is
+ * applied to the gyroscope calibrator before calibration: it is set as the known bias
+ * ({@link KnownBiasGyroscopeCalibrator}) or as the initial bias of the calibrator
+ * ({@link EasyGyroscopeCalibrator} or {@link UnknownBiasNonLinearGyroscopeCalibrator}). Calibrators implementing neither interface are left
+ * untouched. This behaviour can be disabled with {@link #setInitialGyroscopeBiasUsed(boolean)}, in which
+ * case the bias (or initial bias) provided by the caller is kept as is.
+ * The threshold factor multiplies the noise level estimated from the initial static period to obtain
+ * the threshold used by {@link TriadStaticIntervalDetector}. Since irurueta-navigation-inertial 1.12.1 the
+ * statistic compared against that threshold is the variance norm of the window of samples, in the same way
+ * as imu_tk, whose {@code th_mult} is swept between 2 and 10. Threshold factors tuned for earlier versions,
+ * which used the standard deviation norm statistic, correspond roughly to the square {@code k^2} of the
+ * factor {@code k} used with those versions.
+ */
+public abstract class GyroscopeIntervalDetectorThresholdFactorOptimizer extends
+        IntervalDetectorThresholdFactorOptimizer&lt;TimedBodyKinematics,
+                GyroscopeIntervalDetectorThresholdFactorOptimizerDataSource&gt;
+        implements GyroscopeNoiseRootPsdSource, GyroscopeBiasUncertaintySource,
+        GyroscopeCalibrationSource, AccelerometerNoiseRootPsdSource {
+
+    /**
+     * Indicates whether the average angular speed of the initial static period is applied as the
+     * gyroscope bias of the gyroscope calibrator before calibration.
+     */
+<span class="fc" id="L79">    private boolean initialGyroscopeBiasUsed = true;</span>
+
+    /**
+     * Gyroscope calibrator.
+     */
+    private GyroscopeNonLinearCalibrator calibrator;
+
+    /**
+     * A measurement generator for gyroscope calibrators.
+     */
+    private GyroscopeMeasurementsGenerator generator;
+
+    /**
+     * Generated sequences to be used for gyroscope calibration.
+     */
+    private List&lt;BodyKinematicsSequence&lt;StandardDeviationTimedBodyKinematics&gt;&gt; sequences;
+
+    /**
+     * Mapper to convert {@link BodyKinematicsSequence} sequences of {@link StandardDeviationTimedBodyKinematics}
+     * into quality scores.
+     */
+<span class="fc" id="L100">    private QualityScoreMapper&lt;BodyKinematicsSequence&lt;StandardDeviationTimedBodyKinematics&gt;&gt; qualityScoreMapper =</span>
+            new DefaultGyroscopeQualityScoreMapper();
+
+    /**
+     * Estimated norm of gyroscope noise root PSD (Power Spectral Density)
+     * expressed as (rad * s^-0.5).
+     */
+    private double angularSpeedNoiseRootPsd;
+
+    /**
+     * Estimated covariance matrix for estimated parameters.
+     */
+    private Matrix estimatedCovariance;
+
+    /**
+     * Estimated angular rate biases for each IMU axis expressed in radians per
+     * second (rad/s).
+     */
+    private double[] estimatedBiases;
+
+    /**
+     * Estimated gyroscope scale factors and cross-coupling errors.
+     * This is the product of matrix Tg containing cross-coupling errors and Kg
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Mg = [sx    mxy  mxz] = Tg*Kg
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Kg = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Tg = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Mg = [sx    mxy  mxz] = Tg*Kg =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the gyroscope z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Mg matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Mg = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     */
+    private Matrix estimatedMg;
+
+    /**
+     * Estimated G-dependent cross-biases introduced on the gyroscope by the
+     * specific forces sensed by the accelerometer.
+     * This instance allows any 3x3 matrix.
+     */
+    private Matrix estimatedGg;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L171">    protected GyroscopeIntervalDetectorThresholdFactorOptimizer() {</span>
+<span class="fc" id="L172">        initialize();</span>
+<span class="fc" id="L173">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     */
+    protected GyroscopeIntervalDetectorThresholdFactorOptimizer(
+            final GyroscopeIntervalDetectorThresholdFactorOptimizerDataSource dataSource) {
+<span class="fc" id="L182">        super(dataSource);</span>
+<span class="fc" id="L183">        initialize();</span>
+<span class="fc" id="L184">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param calibrator a gyroscope calibrator to be used to optimize its
+     *                   Mean Square Error (MSE).
+     * @throws IllegalArgumentException if gyroscope calibrator does not use
+     *                                  {@link BodyKinematicsSequence} sequences of
+     *                                  {@link StandardDeviationTimedBodyKinematics}.
+     */
+<span class="fc" id="L195">    protected GyroscopeIntervalDetectorThresholdFactorOptimizer(final GyroscopeNonLinearCalibrator calibrator) {</span>
+        try {
+<span class="fc" id="L197">            setCalibrator(calibrator);</span>
+<span class="nc" id="L198">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L200">        }</span>
+<span class="fc" id="L201">        initialize();</span>
+<span class="fc" id="L202">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     * @param calibrator a gyroscope calibrator to be used to optimize its
+     *                   Mean Square Error (MSE).
+     * @throws IllegalArgumentException if gyroscope calibrator does not use
+     *                                  {@link BodyKinematicsSequence} sequences of
+     *                                  {@link StandardDeviationTimedBodyKinematics}.
+     */
+    protected GyroscopeIntervalDetectorThresholdFactorOptimizer(
+            final GyroscopeIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
+            final GyroscopeNonLinearCalibrator calibrator) {
+<span class="fc" id="L217">        super(dataSource);</span>
+        try {
+<span class="fc" id="L219">            setCalibrator(calibrator);</span>
+<span class="nc" id="L220">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L222">        }</span>
+<span class="fc" id="L223">        initialize();</span>
+<span class="fc" id="L224">    }</span>
+
+    /**
+     * Gets provided gyroscope calibrator to be used to optimize its Mean Square Error (MSE).
+     *
+     * @return gyroscope calibrator to be used to optimize its MSE.
+     */
+    public GyroscopeNonLinearCalibrator getCalibrator() {
+<span class="fc" id="L232">        return calibrator;</span>
+    }
+
+    /**
+     * Sets gyroscope calibrator to be used to optimize its Mean Square Error (MSE).
+     *
+     * @param calibrator gyroscope calibrator to be use dto optimize its MSE.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if gyroscope calibrator does not use
+     *                                  {@link BodyKinematicsSequence} sequences of
+     *                                  {@link StandardDeviationTimedBodyKinematics}.
+     */
+    public void setCalibrator(final GyroscopeNonLinearCalibrator calibrator) throws LockedException {
+<span class="fc bfc" id="L245" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L246">            throw new LockedException();</span>
+        }
+
+<span class="pc bpc" id="L249" title="1 of 4 branches missed.">        if (calibrator != null &amp;&amp; calibrator.getMeasurementOrSequenceType()</span>
+                != GyroscopeCalibratorMeasurementOrSequenceType.BODY_KINEMATICS_SEQUENCE) {
+<span class="fc" id="L251">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L254">        this.calibrator = calibrator;</span>
+<span class="fc" id="L255">    }</span>
+
+    /**
+     * Indicates whether the average angular speed measured during the initial static period
+     * is used as the gyroscope bias of the gyroscope calibrator (known bias or initial bias),
+     * as the reference paper and imu_tk do.
+     * When true (default), the bias provided to the calibrator by the caller is replaced before
+     * each calibration. When false, it is left untouched.
+     *
+     * @return true if the initial static period gyroscope bias is applied to the calibrator,
+     * false otherwise.
+     */
+    public boolean isInitialGyroscopeBiasUsed() {
+<span class="fc" id="L268">        return initialGyroscopeBiasUsed;</span>
+    }
+
+    /**
+     * Specifies whether the average angular speed measured during the initial static period
+     * is used as the gyroscope bias of the gyroscope calibrator (known bias or initial bias).
+     *
+     * @param initialGyroscopeBiasUsed true to apply the initial static period gyroscope bias to the
+     *                                 calibrator, false to keep the bias provided by the caller.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setInitialGyroscopeBiasUsed(final boolean initialGyroscopeBiasUsed) throws LockedException {
+<span class="fc bfc" id="L280" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L281">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L284">        this.initialGyroscopeBiasUsed = initialGyroscopeBiasUsed;</span>
+<span class="fc" id="L285">    }</span>
+
+    /**
+     * Gets mapper to convert {@link BodyKinematicsSequence} sequences of {@link StandardDeviationTimedBodyKinematics}
+     * into quality scores.
+     *
+     * @return mapper to convert sequences into quality scores.
+     */
+    public QualityScoreMapper&lt;BodyKinematicsSequence&lt;StandardDeviationTimedBodyKinematics&gt;&gt; getQualityScoreMapper() {
+<span class="fc" id="L294">        return qualityScoreMapper;</span>
+    }
+
+    /**
+     * Sets mapper to convert {@link BodyKinematicsSequence} sequences of {@link StandardDeviationTimedBodyKinematics}
+     * into quality scores.
+     *
+     * @param qualityScoreMapper mapper to convert sequences into quality scores.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setQualityScoreMapper(
+            final QualityScoreMapper&lt;BodyKinematicsSequence&lt;StandardDeviationTimedBodyKinematics&gt;&gt; qualityScoreMapper)
+            throws LockedException {
+<span class="fc bfc" id="L307" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L308">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L311">        this.qualityScoreMapper = qualityScoreMapper;</span>
+<span class="fc" id="L312">    }</span>
+
+    /**
+     * Indicates whether this optimizer is ready to start optimization.
+     *
+     * @return true if this optimizer is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L321" title="All 6 branches covered.">        return super.isReady() &amp;&amp; calibrator != null &amp;&amp; qualityScoreMapper != null;</span>
+    }
+
+    /**
+     * Gets gyroscope base noise level PSD (Power Spectral Density)
+     * expressed in (rad^2/s).
+     *
+     * @return gyroscope base noise level PSD.
+     */
+    public double getGyroscopeBaseNoiseLevelPsd() {
+<span class="fc" id="L331">        return angularSpeedNoiseRootPsd * angularSpeedNoiseRootPsd;</span>
+    }
+
+    /**
+     * Gets gyroscope base noise level root PSD (Power Spectral Density)
+     * expressed in (rad * s^-0.5).
+     *
+     * @return gyroscope base noise level root PSD.
+     */
+    @Override
+    public double getGyroscopeBaseNoiseLevelRootPsd() {
+<span class="fc" id="L342">        return angularSpeedNoiseRootPsd;</span>
+    }
+
+    /**
+     * Gets estimated standard deviation norm of gyroscope bias expressed in
+     * radians per second (rad/s).
+     * This can be used as the initial gyroscope bias uncertainty for
+     * {@link INSLooselyCoupledKalmanInitializerConfig} or {@link INSTightlyCoupledKalmanInitializerConfig}.
+     *
+     * @return estimated standard deviation norm of gyroscope bias or null
+     * if not available.
+     */
+    @Override
+    public Double getEstimatedBiasStandardDeviationNorm() {
+<span class="fc bfc" id="L356" title="All 2 branches covered.">        return estimatedCovariance != null</span>
+<span class="fc" id="L357">                ? Math.sqrt(getEstimatedBiasXVariance() + getEstimatedBiasYVariance() + getEstimatedBiasZVariance())</span>
+<span class="fc" id="L358">                : null;</span>
+    }
+
+    /**
+     * Gets estimated x coordinate variance of gyroscope bias expressed in (rad^2/s^2).
+     *
+     * @return estimated x coordinate variance of gyroscope bias or null if not available.
+     */
+    public Double getEstimatedBiasXVariance() {
+<span class="fc bfc" id="L367" title="All 2 branches covered.">        return estimatedCovariance != null ? estimatedCovariance.getElementAt(0, 0) : null;</span>
+    }
+
+    /**
+     * Gets estimated y coordinate variance of gyroscope bias expressed in (rad^2/s^2).
+     *
+     * @return estimated y coordinate variance of gyroscope bias or null if not available.
+     */
+    public Double getEstimatedBiasYVariance() {
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        return estimatedCovariance != null ? estimatedCovariance.getElementAt(1, 1) : null;</span>
+    }
+
+    /**
+     * Gets estimated z coordinate variance of gyroscope bias expressed in (rad^2/s^2).
+     *
+     * @return estimated z coordinate variance of gyroscope bias or null if not available.
+     */
+    public Double getEstimatedBiasZVariance() {
+<span class="fc bfc" id="L385" title="All 2 branches covered.">        return estimatedCovariance != null ? estimatedCovariance.getElementAt(2, 2) : null;</span>
+    }
+
+    /**
+     * Gets the array containing x,y,z components of estimated gyroscope biases
+     * expressed in radians per second (rad/s).
+     *
+     * @return array containing x,y,z components of estimated gyroscope biases.
+     */
+    @Override
+    public double[] getEstimatedBiases() {
+<span class="fc bfc" id="L396" title="All 2 branches covered.">        return estimatedBiases != null ? estimatedBiases.clone() : null;</span>
+    }
+
+    /**
+     * Gets estimated gyroscope scale factors and cross-coupling errors.
+     * This is the product of matrix Tg containing cross-coupling errors and Kg
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Mg = [sx    mxy  mxz] = Tg*Kg
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Kg = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Tg = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Mg = [sx    mxy  mxz] = Tg*Kg =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the gyroscope z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Mg matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Mg = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     *
+     * @return estimated gyroscope scale factors and cross-coupling errors.
+     */
+    @Override
+    public Matrix getEstimatedMg() {
+<span class="fc bfc" id="L442" title="All 2 branches covered.">        return estimatedMg != null ? new Matrix(estimatedMg) : null;</span>
+    }
+
+    /**
+     * Gets estimated G-dependent cross-biases introduced on the gyroscope by the
+     * specific forces sensed by the accelerometer.
+     *
+     * @return a 3x3 matrix containing g-dependent cross biases.
+     */
+    @Override
+    public Matrix getEstimatedGg() {
+<span class="fc bfc" id="L453" title="All 2 branches covered.">        return estimatedGg != null ? new Matrix(estimatedGg) : null;</span>
+    }
+
+    /**
+     * Evaluates calibration Mean Square Error (MSE) for the provided threshold factor.
+     *
+     * @param thresholdFactor threshold factor to be used for interval detection
+     *                        and measurement generation to be used for
+     *                        calibration.
+     * @return calibration MSE.
+     * @throws LockedException                                   if the generator is busy.
+     * @throws CalibrationException                              if calibration fails.
+     * @throws NotReadyException                                 if the calibrator is not ready.
+     * @throws IntervalDetectorThresholdFactorOptimizerException interval detection failed.
+     */
+    @Override
+    protected double evaluateForThresholdFactor(final double thresholdFactor) throws LockedException,
+            CalibrationException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException {
+<span class="fc bfc" id="L471" title="All 2 branches covered.">        if (sequences == null) {</span>
+<span class="fc" id="L472">            sequences = new ArrayList&lt;&gt;();</span>
+        } else {
+<span class="fc" id="L474">            sequences.clear();</span>
+        }
+
+<span class="pc bpc" id="L477" title="1 of 2 branches missed.">        if (!generateMeasurements(thresholdFactor)) {</span>
+            // interval detection failed
+<span class="nc" id="L479">            return Double.MAX_VALUE;</span>
+        }
+
+        // check that enough measurements have been obtained
+<span class="fc bfc" id="L483" title="All 2 branches covered.">        if (sequences.size() &lt; calibrator.getMinimumRequiredMeasurementsOrSequences()) {</span>
+<span class="fc" id="L484">            return Double.MAX_VALUE;</span>
+        }
+
+        // set calibrator measurements
+<span class="pc bpc" id="L488" title="1 of 2 branches missed.">        if (calibrator.getMeasurementOrSequenceType()</span>
+                == GyroscopeCalibratorMeasurementOrSequenceType.BODY_KINEMATICS_SEQUENCE) {
+<span class="fc" id="L490">            final var cal = (OrderedBodyKinematicsSequenceGyroscopeCalibrator) this.calibrator;</span>
+
+<span class="fc" id="L492">            cal.setSequences(sequences);</span>
+<span class="fc" id="L493">        } else {</span>
+<span class="nc" id="L494">            throw new IntervalDetectorThresholdFactorOptimizerException();</span>
+        }
+
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        if (calibrator.isQualityScoresRequired()) {</span>
+<span class="fc" id="L498">            final var cal = (QualityScoredGyroscopeCalibrator) this.calibrator;</span>
+
+<span class="fc" id="L500">            final var size = sequences.size();</span>
+<span class="fc" id="L501">            final var qualityScores = new double[size];</span>
+<span class="fc bfc" id="L502" title="All 2 branches covered.">            for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L503">                qualityScores[i] = qualityScoreMapper.map(sequences.get(i));</span>
+            }
+<span class="fc" id="L505">            cal.setQualityScores(qualityScores);</span>
+        }
+
+<span class="fc" id="L508">        applyInitialGyroscopeBias();</span>
+
+<span class="fc" id="L510">        calibrator.calibrate();</span>
+
+<span class="fc" id="L512">        final var mse = calibrator.getEstimatedMse();</span>
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (mse &lt; minMse) {</span>
+<span class="fc" id="L514">            keepBestResult(mse, thresholdFactor);</span>
+        }
+<span class="fc" id="L516">        return mse;</span>
+    }
+
+    /**
+     * Applies the average angular speed measured by the generator during the initial static period
+     * as the bias of the gyroscope calibrator, if enabled and supported by the calibrator.
+     *
+     * @throws LockedException if the calibrator is busy.
+     */
+    private void applyInitialGyroscopeBias() throws LockedException {
+<span class="fc bfc" id="L526" title="All 2 branches covered.">        if (!initialGyroscopeBiasUsed) {</span>
+<span class="fc" id="L527">            return;</span>
+        }
+
+<span class="fc" id="L530">        final var bias = generator.getInitialAvgAngularSpeedTriad().getValuesAsArray();</span>
+<span class="fc bfc" id="L531" title="All 2 branches covered.">        if (calibrator instanceof KnownBiasGyroscopeCalibrator knownBiasCalibrator) {</span>
+<span class="fc" id="L532">            knownBiasCalibrator.setBias(bias);</span>
+<span class="fc bfc" id="L533" title="All 2 branches covered.">        } else if (calibrator instanceof EasyGyroscopeCalibrator easyCalibrator) {</span>
+<span class="fc" id="L534">            easyCalibrator.setInitialBias(bias);</span>
+<span class="pc bpc" id="L535" title="1 of 2 branches missed.">        } else if (calibrator instanceof RobustEasyGyroscopeCalibrator robustEasyCalibrator) {</span>
+<span class="fc" id="L536">            robustEasyCalibrator.setInitialBias(bias);</span>
+<span class="nc bnc" id="L537" title="All 2 branches missed.">        } else if (calibrator instanceof UnknownBiasNonLinearGyroscopeCalibrator unknownBiasCalibrator) {</span>
+<span class="nc" id="L538">            unknownBiasCalibrator.setInitialBias(bias);</span>
+        }
+<span class="fc" id="L540">    }</span>
+
+    /**
+     * Initializes gyroscope measurement generator to convert timed body kinematics
+     * measurements after interval detection into measurements used for
+     * gyroscope calibration.
+     */
+    private void initialize() {
+<span class="fc" id="L548">        final var generatorListener = new GyroscopeMeasurementsGeneratorListener() {</span>
+            @Override
+            public void onInitializationStarted(final GyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L552">            }</span>
+
+            @Override
+            public void onInitializationCompleted(
+                    final GyroscopeMeasurementsGenerator measurementsGenerator,
+                    final double noiseLevel) {
+                // not needed
+<span class="fc" id="L559">            }</span>
+
+            @Override
+            public void onError(
+                    final GyroscopeMeasurementsGenerator measurementsGenerator,
+                    final TriadStaticIntervalDetector.ErrorReason reason) {
+                // not needed
+<span class="nc" id="L566">            }</span>
+
+            @Override
+            public void onStaticIntervalDetected(final GyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L571">            }</span>
+
+            @Override
+            public void onDynamicIntervalDetected(final GyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L576">            }</span>
+
+            @Override
+            public void onStaticIntervalSkipped(final GyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L581">            }</span>
+
+            @Override
+            public void onDynamicIntervalSkipped(final GyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L586">            }</span>
+
+            @Override
+            public void onGeneratedMeasurement(
+                    final GyroscopeMeasurementsGenerator measurementsGenerator,
+                    final BodyKinematicsSequence&lt;StandardDeviationTimedBodyKinematics&gt; sequence) {
+<span class="fc" id="L592">                sequences.add(sequence);</span>
+<span class="fc" id="L593">            }</span>
+
+            @Override
+            public void onReset(final GyroscopeMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L598">            }</span>
+        };
+
+<span class="fc" id="L601">        generator = new GyroscopeMeasurementsGenerator(generatorListener);</span>
+<span class="fc" id="L602">        setMeasurementsGeneratorAdapter(new DefaultMeasurementsGeneratorAdapter&lt;&gt;(generator));</span>
+<span class="fc" id="L603">    }</span>
+
+    /**
+     * Resets any result kept by a previous optimization, so that a failed
+     * optimization never exposes stale values.
+     */
+    @Override
+    protected void resetResults() {
+<span class="fc" id="L611">        super.resetResults();</span>
+<span class="fc" id="L612">        angularSpeedNoiseRootPsd = 0.0;</span>
+<span class="fc" id="L613">        estimatedCovariance = null;</span>
+<span class="fc" id="L614">        estimatedBiases = null;</span>
+<span class="fc" id="L615">        estimatedMg = null;</span>
+<span class="fc" id="L616">        estimatedGg = null;</span>
+<span class="fc" id="L617">    }</span>
+
+    /**
+     * Keeps the best calibration solution found so far.
+     *
+     * @param mse             Estimated Mean Square Error during calibration.
+     * @param thresholdFactor threshold factor to be kept.
+     */
+    private void keepBestResult(final double mse, final double thresholdFactor) {
+<span class="fc" id="L626">        keepBestThresholdFactor(mse, thresholdFactor);</span>
+
+<span class="fc" id="L628">        angularSpeedNoiseRootPsd = generator.getGyroscopeBaseNoiseLevelRootPsd();</span>
+
+<span class="fc bfc" id="L630" title="All 2 branches covered.">        if (estimatedCovariance == null) {</span>
+<span class="fc" id="L631">            estimatedCovariance = new Matrix(calibrator.getEstimatedCovariance());</span>
+        } else {
+<span class="fc" id="L633">            estimatedCovariance.copyFrom(calibrator.getEstimatedCovariance());</span>
+        }
+<span class="fc bfc" id="L635" title="All 2 branches covered.">        if (estimatedMg == null) {</span>
+<span class="fc" id="L636">            estimatedMg = new Matrix(calibrator.getEstimatedMg());</span>
+        } else {
+<span class="fc" id="L638">            estimatedMg.copyFrom(calibrator.getEstimatedMg());</span>
+        }
+<span class="fc bfc" id="L640" title="All 2 branches covered.">        if (estimatedGg == null) {</span>
+<span class="fc" id="L641">            estimatedGg = new Matrix(calibrator.getEstimatedGg());</span>
+        } else {
+<span class="fc" id="L643">            estimatedGg.copyFrom(calibrator.getEstimatedGg());</span>
+        }
+<span class="fc bfc" id="L645" title="All 2 branches covered.">        if (calibrator instanceof UnknownBiasGyroscopeCalibrator unknownBiasGyroscopeCalibrator) {</span>
+<span class="fc" id="L646">            estimatedBiases = unknownBiasGyroscopeCalibrator.getEstimatedBiases();</span>
+<span class="pc bpc" id="L647" title="1 of 2 branches missed.">        } else if (calibrator instanceof KnownBiasGyroscopeCalibrator knownBiasGyroscopeCalibrator) {</span>
+<span class="fc" id="L648">            estimatedBiases = knownBiasGyroscopeCalibrator.getBias();</span>
+        }
+<span class="fc" id="L650">    }</span>
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

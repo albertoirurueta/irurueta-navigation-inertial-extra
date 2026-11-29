@@ -1,0 +1,231 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>BracketedThresholdFactorSearch.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">BracketedThresholdFactorSearch.java</span></div><h1>BracketedThresholdFactorSearch.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.NavigationException;
+import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.numerical.EvaluationException;
+import com.irurueta.numerical.InvalidBracketRangeException;
+import com.irurueta.numerical.NumericalException;
+import com.irurueta.numerical.SingleDimensionFunctionEvaluatorListener;
+import com.irurueta.numerical.optimization.BracketedSingleOptimizer;
+import com.irurueta.numerical.optimization.OnIterationCompletedListener;
+
+/**
+ * Searches the threshold factor that minimizes the calibration Mean Square Error (MSE) of a threshold factor
+ * optimizer by using a {@link BracketedSingleOptimizer}.
+ * This class contains the logic shared by all bracketed threshold factor optimizers.
+ *
+ * @param &lt;T&gt; type of data to be used as input for the optimizer.
+ * @param &lt;S&gt; type of data source for the optimizer.
+ */
+final class BracketedThresholdFactorSearch&lt;T, S extends IntervalDetectorThresholdFactorOptimizerDataSource&lt;T&gt;&gt; {
+
+    /**
+     * Large finite value returned as the objective function value for threshold factors that
+     * are not valid (detection or calibration failed). A finite value is used instead of
+     * {@link Double#MAX_VALUE} to avoid numerical overflow within the bracketed optimizer.
+     */
+    private static final double INVALID_MSE_PENALTY = 1e30;
+
+    /**
+     * Threshold factor optimizer using this search.
+     */
+    private final IntervalDetectorThresholdFactorOptimizer&lt;T, S&gt; owner;
+
+    /**
+     * Listener for optimizer.
+     */
+    private final SingleDimensionFunctionEvaluatorListener optimizerListener;
+
+    /**
+     * Iteration listener for {@link BracketedSingleOptimizer}.
+     */
+    private final OnIterationCompletedListener iterationCompletedListener;
+
+    /**
+     * A bracketed single optimizer to find the threshold factor value that
+     * minimizes the Mean Square Error (MSE) for calibration parameters.
+     */
+    private BracketedSingleOptimizer mseOptimizer;
+
+    /**
+     * Constructor.
+     *
+     * @param owner threshold factor optimizer using this search.
+     */
+<span class="fc" id="L72">    BracketedThresholdFactorSearch(final IntervalDetectorThresholdFactorOptimizer&lt;T, S&gt; owner) {</span>
+<span class="fc" id="L73">        this.owner = owner;</span>
+
+<span class="fc" id="L75">        optimizerListener = point -&gt; {</span>
+            try {
+<span class="fc" id="L77">                final var mse = owner.evaluateForThresholdFactor(point);</span>
+                // invalid evaluations (MAX_VALUE) and non-finite values are mapped to a finite penalty
+<span class="pc bpc" id="L79" title="1 of 4 branches missed.">                return Double.isFinite(mse) &amp;&amp; mse &lt; INVALID_MSE_PENALTY ? mse : INVALID_MSE_PENALTY;</span>
+<span class="fc" id="L80">            } catch (final CalibrationException | IntervalDetectorThresholdFactorOptimizerException ignore) {</span>
+                // detection or calibration failed for this threshold factor, so it is not valid
+<span class="fc" id="L82">                return INVALID_MSE_PENALTY;</span>
+<span class="fc" id="L83">            } catch (final NavigationException e) {</span>
+<span class="fc" id="L84">                throw new EvaluationException(e);</span>
+            }
+        };
+
+<span class="fc" id="L88">        iterationCompletedListener = (optimizer, iteration, maxIterations) -&gt; {</span>
+<span class="pc bpc" id="L89" title="1 of 2 branches missed.">            if (maxIterations == null) {</span>
+<span class="nc" id="L90">                return;</span>
+            }
+
+<span class="fc" id="L93">            owner.progress = (float) iteration / (float) maxIterations;</span>
+<span class="fc" id="L94">            owner.checkAndNotifyProgress();</span>
+<span class="fc" id="L95">        };</span>
+<span class="fc" id="L96">    }</span>
+
+    /**
+     * Gets the bracketed single optimizer used to find the threshold factor value
+     * that minimizes the Mean Square Error (MSE) for calibration parameters.
+     *
+     * @return optimizer to find the threshold factor value that minimizes the
+     * MSE for calibration parameters.
+     */
+    BracketedSingleOptimizer getMseOptimizer() {
+<span class="fc" id="L106">        return mseOptimizer;</span>
+    }
+
+    /**
+     * Sets the bracketed single optimizer used to find the threshold factor value
+     * that minimizes the Mean Square Error (MSE) for calibration parameters.
+     *
+     * @param optimizer optimizer to find the threshold factor value that minimizes
+     *                  the MSE for calibration parameters.
+     * @throws LockedException if optimizer is already running.
+     */
+    void setMseOptimizer(final BracketedSingleOptimizer optimizer) throws LockedException {
+<span class="fc bfc" id="L118" title="All 2 branches covered.">        if (owner.running) {</span>
+<span class="fc" id="L119">            throw new LockedException();</span>
+        }
+
+        try {
+<span class="fc bfc" id="L123" title="All 2 branches covered.">            if (optimizer != null) {</span>
+<span class="fc" id="L124">                optimizer.setListener(optimizerListener);</span>
+<span class="fc" id="L125">                optimizer.setOnIterationCompletedListener(iterationCompletedListener);</span>
+            }
+<span class="fc" id="L127">            mseOptimizer = optimizer;</span>
+<span class="fc bfc" id="L128" title="All 2 branches covered.">            if (optimizer != null) {</span>
+<span class="fc" id="L129">                updateBracket();</span>
+            }
+<span class="nc" id="L131">        } catch (final com.irurueta.numerical.LockedException e) {</span>
+<span class="nc" id="L132">            throw new LockedException(e);</span>
+<span class="fc" id="L133">        }</span>
+<span class="fc" id="L134">    }</span>
+
+    /**
+     * Sets the bracketed single optimizer when the threshold factor optimizer is being constructed.
+     *
+     * @param optimizer optimizer to find the threshold factor value that minimizes
+     *                  the MSE for calibration parameters.
+     */
+    void initMseOptimizer(final BracketedSingleOptimizer optimizer) {
+        try {
+<span class="fc" id="L144">            setMseOptimizer(optimizer);</span>
+<span class="nc" id="L145">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L147">        }</span>
+<span class="fc" id="L148">    }</span>
+
+    /**
+     * Indicates whether an optimizer has been provided.
+     *
+     * @return true if an optimizer is available, false otherwise.
+     */
+    boolean isReady() {
+<span class="fc bfc" id="L156" title="All 2 branches covered.">        return mseOptimizer != null;</span>
+    }
+
+    /**
+     * Optimizes the threshold factor for a static interval detector or measurement
+     * generator to minimize MSE (Mean Square Error) of estimated
+     * calibration parameters.
+     *
+     * @return optimized threshold factor.
+     * @throws NotReadyException                                 if the optimizer is not ready to start optimization.
+     * @throws LockedException                                   if optimizer is already running.
+     * @throws IntervalDetectorThresholdFactorOptimizerException if optimization fails for
+     *                                                           some reason, or if no threshold
+     *                                                           factor produced a valid calibration
+     *                                                           result (in which case no result is kept).
+     */
+    double optimize() throws NotReadyException, LockedException, IntervalDetectorThresholdFactorOptimizerException {
+<span class="fc bfc" id="L173" title="All 2 branches covered.">        if (owner.running) {</span>
+<span class="fc" id="L174">            throw new LockedException();</span>
+        }
+
+<span class="pc bpc" id="L177" title="1 of 2 branches missed.">        if (!owner.isReady()) {</span>
+<span class="nc" id="L178">            throw new NotReadyException();</span>
+        }
+
+        try {
+<span class="fc" id="L182">            owner.running = true;</span>
+
+<span class="fc" id="L184">            owner.initProgress();</span>
+
+<span class="fc bfc" id="L186" title="All 2 branches covered.">            if (owner.listener != null) {</span>
+<span class="fc" id="L187">                owner.listener.onOptimizeStart(owner);</span>
+            }
+
+<span class="fc" id="L190">            owner.resetResults();</span>
+<span class="fc" id="L191">            updateBracket();</span>
+<span class="fc" id="L192">            mseOptimizer.minimize();</span>
+
+<span class="fc bfc" id="L194" title="All 2 branches covered.">            if (owner.minMse &gt;= INVALID_MSE_PENALTY) {</span>
+                // no threshold factor produced a valid calibration result
+<span class="fc" id="L196">                throw new IntervalDetectorThresholdFactorOptimizerException();</span>
+            }
+
+<span class="fc bfc" id="L199" title="All 2 branches covered.">            if (owner.listener != null) {</span>
+                // the bracketed optimizer can converge in so few iterations that no progress change is
+                // ever notified, so completion is always notified
+<span class="fc" id="L202">                owner.notifyProgressCompleted();</span>
+<span class="fc" id="L203">                owner.listener.onOptimizeEnd(owner);</span>
+            }
+
+<span class="fc" id="L206">            return owner.optimalThresholdFactor;</span>
+<span class="nc" id="L207">        } catch (final com.irurueta.numerical.LockedException e) {</span>
+<span class="nc" id="L208">            throw new LockedException(e);</span>
+<span class="fc" id="L209">        } catch (final NumericalException e) {</span>
+<span class="fc" id="L210">            throw new IntervalDetectorThresholdFactorOptimizerException(e);</span>
+        } finally {
+<span class="fc" id="L212">            owner.running = false;</span>
+        }
+    }
+
+    /**
+     * Updates the bracket of the MSE optimizer so that it spans the current threshold factor
+     * range, using the centre of the range as intermediate point.
+     *
+     * @throws com.irurueta.numerical.LockedException if the MSE optimizer is locked.
+     */
+    private void updateBracket() throws com.irurueta.numerical.LockedException {
+<span class="fc" id="L223">        final var centre = 0.5 * (owner.minThresholdFactor + owner.maxThresholdFactor);</span>
+        try {
+<span class="fc" id="L225">            mseOptimizer.setBracket(owner.minThresholdFactor, centre, owner.maxThresholdFactor);</span>
+<span class="nc" id="L226">        } catch (final InvalidBracketRangeException ignore) {</span>
+            // never happens because the threshold factor range is validated when set
+<span class="fc" id="L228">        }</span>
+<span class="fc" id="L229">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

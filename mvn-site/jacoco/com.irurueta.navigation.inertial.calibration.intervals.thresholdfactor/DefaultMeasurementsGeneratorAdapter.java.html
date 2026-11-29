@@ -1,0 +1,182 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DefaultMeasurementsGeneratorAdapter.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">DefaultMeasurementsGeneratorAdapter.java</span></div><h1>DefaultMeasurementsGeneratorAdapter.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2026 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.inertial.calibration.generators.MeasurementsGenerator;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+import com.irurueta.units.Acceleration;
+import com.irurueta.units.Time;
+
+/**
+ * Adapter for measurement generators of a single sensor (accelerometer, gyroscope or magnetometer).
+ *
+ * @param &lt;I&gt; type of data processed by the measurements generator.
+ */
+final class DefaultMeasurementsGeneratorAdapter&lt;I&gt; implements MeasurementsGeneratorAdapter&lt;I&gt; {
+
+    /**
+     * Wrapped measurements generator.
+     */
+    private final MeasurementsGenerator&lt;?, ?, ?, I&gt; generator;
+
+    /**
+     * Constructor.
+     *
+     * @param generator measurements generator to be wrapped.
+     */
+<span class="fc" id="L41">    DefaultMeasurementsGeneratorAdapter(final MeasurementsGenerator&lt;?, ?, ?, I&gt; generator) {</span>
+<span class="fc" id="L42">        this.generator = generator;</span>
+<span class="fc" id="L43">    }</span>
+
+    @Override
+    public double getTimeInterval() {
+<span class="fc" id="L47">        return generator.getTimeInterval();</span>
+    }
+
+    @Override
+    public void setTimeInterval(final double timeInterval) throws LockedException {
+<span class="fc" id="L52">        generator.setTimeInterval(timeInterval);</span>
+<span class="fc" id="L53">    }</span>
+
+    @Override
+    public Time getTimeIntervalAsTime() {
+<span class="fc" id="L57">        return generator.getTimeIntervalAsTime();</span>
+    }
+
+    @Override
+    public void getTimeIntervalAsTime(final Time result) {
+<span class="fc" id="L62">        generator.getTimeIntervalAsTime(result);</span>
+<span class="fc" id="L63">    }</span>
+
+    @Override
+    public void setTimeInterval(final Time timeInterval) throws LockedException {
+<span class="fc" id="L67">        generator.setTimeInterval(timeInterval);</span>
+<span class="fc" id="L68">    }</span>
+
+    @Override
+    public int getMinStaticSamples() {
+<span class="fc" id="L72">        return generator.getMinStaticSamples();</span>
+    }
+
+    @Override
+    public void setMinStaticSamples(final int minStaticSamples) throws LockedException {
+<span class="fc" id="L77">        generator.setMinStaticSamples(minStaticSamples);</span>
+<span class="fc" id="L78">    }</span>
+
+    @Override
+    public int getMaxDynamicSamples() {
+<span class="fc" id="L82">        return generator.getMaxDynamicSamples();</span>
+    }
+
+    @Override
+    public void setMaxDynamicSamples(final int maxDynamicSamples) throws LockedException {
+<span class="fc" id="L87">        generator.setMaxDynamicSamples(maxDynamicSamples);</span>
+<span class="fc" id="L88">    }</span>
+
+    @Override
+    public int getWindowSize() {
+<span class="fc" id="L92">        return generator.getWindowSize();</span>
+    }
+
+    @Override
+    public void setWindowSize(final int windowSize) throws LockedException {
+<span class="fc" id="L97">        generator.setWindowSize(windowSize);</span>
+<span class="fc" id="L98">    }</span>
+
+    @Override
+    public int getInitialStaticSamples() {
+<span class="fc" id="L102">        return generator.getInitialStaticSamples();</span>
+    }
+
+    @Override
+    public void setInitialStaticSamples(final int initialStaticSamples) throws LockedException {
+<span class="fc" id="L107">        generator.setInitialStaticSamples(initialStaticSamples);</span>
+<span class="fc" id="L108">    }</span>
+
+    @Override
+    public double getInstantaneousNoiseLevelFactor() {
+<span class="fc" id="L112">        return generator.getInstantaneousNoiseLevelFactor();</span>
+    }
+
+    @Override
+    public void setInstantaneousNoiseLevelFactor(final double instantaneousNoiseLevelFactor) throws LockedException {
+<span class="fc" id="L117">        generator.setInstantaneousNoiseLevelFactor(instantaneousNoiseLevelFactor);</span>
+<span class="fc" id="L118">    }</span>
+
+    @Override
+    public double getBaseNoiseLevelAbsoluteThreshold() {
+<span class="fc" id="L122">        return generator.getBaseNoiseLevelAbsoluteThreshold();</span>
+    }
+
+    @Override
+    public void setBaseNoiseLevelAbsoluteThreshold(final double baseNoiseLevelAbsoluteThreshold)
+            throws LockedException {
+<span class="fc" id="L128">        generator.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);</span>
+<span class="fc" id="L129">    }</span>
+
+    @Override
+    public Acceleration getBaseNoiseLevelAbsoluteThresholdAsMeasurement() {
+<span class="fc" id="L133">        return generator.getBaseNoiseLevelAbsoluteThresholdAsMeasurement();</span>
+    }
+
+    @Override
+    public void getBaseNoiseLevelAbsoluteThresholdAsMeasurement(final Acceleration result) {
+<span class="fc" id="L138">        generator.getBaseNoiseLevelAbsoluteThresholdAsMeasurement(result);</span>
+<span class="fc" id="L139">    }</span>
+
+    @Override
+    public void setBaseNoiseLevelAbsoluteThreshold(final Acceleration baseNoiseLevelAbsoluteThreshold)
+            throws LockedException {
+<span class="fc" id="L144">        generator.setBaseNoiseLevelAbsoluteThreshold(baseNoiseLevelAbsoluteThreshold);</span>
+<span class="fc" id="L145">    }</span>
+
+    @Override
+    public double getAccelerometerBaseNoiseLevel() {
+<span class="fc" id="L149">        return generator.getAccelerometerBaseNoiseLevel();</span>
+    }
+
+    @Override
+    public double getAccelerometerBaseNoiseLevelRootPsd() {
+<span class="fc" id="L154">        return generator.getAccelerometerBaseNoiseLevelRootPsd();</span>
+    }
+
+    @Override
+    public double getThreshold() {
+<span class="fc" id="L159">        return generator.getThreshold();</span>
+    }
+
+    @Override
+    public void setThresholdFactor(final double thresholdFactor) throws LockedException {
+<span class="fc" id="L164">        generator.setThresholdFactor(thresholdFactor);</span>
+<span class="fc" id="L165">    }</span>
+
+    @Override
+    public TriadStaticIntervalDetector.Status getStatus() {
+<span class="fc" id="L169">        return generator.getStatus();</span>
+    }
+
+    @Override
+    public boolean process(final I sample) throws LockedException {
+<span class="fc" id="L174">        return generator.process(sample);</span>
+    }
+
+    @Override
+    public void reset() throws LockedException {
+<span class="fc" id="L179">        generator.reset();</span>
+<span class="fc" id="L180">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

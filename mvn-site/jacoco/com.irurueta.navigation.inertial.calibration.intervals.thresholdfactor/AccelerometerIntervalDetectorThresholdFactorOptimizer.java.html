@@ -1,0 +1,531 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>AccelerometerIntervalDetectorThresholdFactorOptimizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">AccelerometerIntervalDetectorThresholdFactorOptimizer.java</span></div><h1>AccelerometerIntervalDetectorThresholdFactorOptimizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2021 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.BodyKinematics;
+import com.irurueta.navigation.inertial.INSLooselyCoupledKalmanInitializerConfig;
+import com.irurueta.navigation.inertial.INSTightlyCoupledKalmanInitializerConfig;
+import com.irurueta.navigation.inertial.calibration.AccelerometerBiasUncertaintySource;
+import com.irurueta.navigation.inertial.calibration.AccelerometerCalibrationSource;
+import com.irurueta.navigation.inertial.calibration.AccelerometerNoiseRootPsdSource;
+import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationBodyKinematics;
+import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerCalibratorMeasurementType;
+import com.irurueta.navigation.inertial.calibration.accelerometer.AccelerometerNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.accelerometer.KnownBiasAccelerometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.accelerometer.OrderedStandardDeviationBodyKinematicsAccelerometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.accelerometer.QualityScoredAccelerometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.accelerometer.UnknownBiasAccelerometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.accelerometer.UnorderedStandardDeviationBodyKinematicsAccelerometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.generators.AccelerometerMeasurementsGenerator;
+import com.irurueta.navigation.inertial.calibration.generators.AccelerometerMeasurementsGeneratorListener;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Optimizes the threshold factor for interval detection of accelerometer data based
+ * on results of calibration.
+ * Implementations of this class will attempt to find the best threshold factor
+ * between the provided range of values.
+ * Only accelerometer calibrators based on unknown orientation are supported (in other terms,
+ * calibrators must be {@link AccelerometerNonLinearCalibrator} and must support
+ * {@link AccelerometerCalibratorMeasurementType#STANDARD_DEVIATION_BODY_KINEMATICS}).
+ * The threshold factor multiplies the noise level estimated from the initial static period to obtain
+ * the threshold used by {@link TriadStaticIntervalDetector}. Since irurueta-navigation-inertial 1.12.1 the
+ * statistic compared against that threshold is the variance norm of the window of samples, in the same way
+ * as imu_tk, whose {@code th_mult} is swept between 2 and 10. Threshold factors tuned for earlier versions,
+ * which used the standard deviation norm statistic, correspond roughly to the square {@code k^2} of the
+ * factor {@code k} used with those versions.
+ */
+public abstract class AccelerometerIntervalDetectorThresholdFactorOptimizer extends
+        IntervalDetectorThresholdFactorOptimizer&lt;BodyKinematics,
+                AccelerometerIntervalDetectorThresholdFactorOptimizerDataSource&gt;
+        implements AccelerometerNoiseRootPsdSource, AccelerometerBiasUncertaintySource,
+        AccelerometerCalibrationSource {
+
+    /**
+     * Accelerometer calibrator.
+     */
+    private AccelerometerNonLinearCalibrator calibrator;
+
+    /**
+     * Generated measurements to be used for accelerometer calibration.
+     */
+    private List&lt;StandardDeviationBodyKinematics&gt; measurements;
+
+    /**
+     * Mapper to convert {@link StandardDeviationBodyKinematics} measurements into
+     * quality scores.
+     */
+<span class="fc" id="L78">    private QualityScoreMapper&lt;StandardDeviationBodyKinematics&gt; qualityScoreMapper =</span>
+            new DefaultAccelerometerQualityScoreMapper();
+
+    /**
+     * Estimated covariance matrix for estimated parameters.
+     */
+    private Matrix estimatedCovariance;
+
+    /**
+     * Estimated accelerometer scale factors and cross-coupling errors.
+     * This is the product of matrix Ta containing cross-coupling errors and Ka
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Ma = [sx    mxy  mxz] = Ta*Ka
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Ka = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Ta = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Ma = [sx    mxy  mxz] = Ta*Ka =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the accelerometer z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Ma matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Ma = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     */
+    private Matrix estimatedMa;
+
+    /**
+     * Estimated accelerometer biases for each IMU axis expressed in meter per squared
+     * second (m/s^2).
+     */
+    private double[] estimatedBiases;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L136">    protected AccelerometerIntervalDetectorThresholdFactorOptimizer() {</span>
+<span class="fc" id="L137">        initialize();</span>
+<span class="fc" id="L138">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     */
+    protected AccelerometerIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource) {
+<span class="fc" id="L147">        super(dataSource);</span>
+<span class="fc" id="L148">        initialize();</span>
+<span class="fc" id="L149">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param calibrator an accelerometer calibrator to be used to optimize its
+     *                   Mean Square Error (MSE).
+     * @throws IllegalArgumentException if accelerometer calibrator does not use
+     *                                  {@link StandardDeviationBodyKinematics} measurements.
+     */
+<span class="fc" id="L159">    protected AccelerometerIntervalDetectorThresholdFactorOptimizer(final AccelerometerNonLinearCalibrator calibrator) {</span>
+        try {
+<span class="fc" id="L161">            setCalibrator(calibrator);</span>
+<span class="nc" id="L162">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L164">        }</span>
+<span class="fc" id="L165">        initialize();</span>
+<span class="fc" id="L166">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     * @param calibrator an accelerometer calibrator to be used to optimize its
+     *                   Mean Square Error (MSE).
+     * @throws IllegalArgumentException if accelerometer calibrator does not use
+     *                                  {@link StandardDeviationBodyKinematics} measurements.
+     */
+    protected AccelerometerIntervalDetectorThresholdFactorOptimizer(
+            final AccelerometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
+            final AccelerometerNonLinearCalibrator calibrator) {
+<span class="fc" id="L180">        super(dataSource);</span>
+        try {
+<span class="fc" id="L182">            setCalibrator(calibrator);</span>
+<span class="nc" id="L183">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L185">        }</span>
+<span class="fc" id="L186">        initialize();</span>
+<span class="fc" id="L187">    }</span>
+
+    /**
+     * Gets provided accelerometer calibrator to be used to optimize its Mean Square Error (MSE).
+     *
+     * @return accelerometer calibrator to be used to optimize its MSE.
+     */
+    public AccelerometerNonLinearCalibrator getCalibrator() {
+<span class="fc" id="L195">        return calibrator;</span>
+    }
+
+    /**
+     * Sets accelerometer calibrator to be used to optimize its Mean Square Error (MSE).
+     *
+     * @param calibrator accelerometer calibrator to be used to optimize its MSE.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if accelerometer calibrator does not use
+     *                                  {@link StandardDeviationBodyKinematics} measurements.
+     */
+    public void setCalibrator(final AccelerometerNonLinearCalibrator calibrator) throws LockedException {
+<span class="fc bfc" id="L207" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L208">            throw new LockedException();</span>
+        }
+
+<span class="pc bpc" id="L211" title="1 of 4 branches missed.">        if (calibrator != null &amp;&amp; calibrator.getMeasurementType()</span>
+                != AccelerometerCalibratorMeasurementType.STANDARD_DEVIATION_BODY_KINEMATICS) {
+<span class="fc" id="L213">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L216">        this.calibrator = calibrator;</span>
+<span class="fc" id="L217">    }</span>
+
+    /**
+     * Gets mapper to convert {@link StandardDeviationBodyKinematics} measurements into
+     * quality scores.
+     *
+     * @return mapper to convert measurements into quality scores.
+     */
+    public QualityScoreMapper&lt;StandardDeviationBodyKinematics&gt; getQualityScoreMapper() {
+<span class="fc" id="L226">        return qualityScoreMapper;</span>
+    }
+
+    /**
+     * Sets mapper to convert {@link StandardDeviationBodyKinematics} measurements into
+     * quality scores.
+     *
+     * @param qualityScoreMapper mapper to convert measurements into quality scores.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setQualityScoreMapper(
+            final QualityScoreMapper&lt;StandardDeviationBodyKinematics&gt; qualityScoreMapper) throws LockedException {
+<span class="fc bfc" id="L238" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L239">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L242">        this.qualityScoreMapper = qualityScoreMapper;</span>
+<span class="fc" id="L243">    }</span>
+
+    /**
+     * Indicates whether this optimizer is ready to start optimization.
+     *
+     * @return true if this optimizer is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L252" title="All 6 branches covered.">        return super.isReady() &amp;&amp; calibrator != null &amp;&amp; qualityScoreMapper != null;</span>
+    }
+
+    /**
+     * Gets estimated standard deviation norm of accelerometer bias expressed in
+     * meters per squared second (m/s^2).
+     * This can be used as the initial accelerometer bias uncertainty for
+     * {@link INSLooselyCoupledKalmanInitializerConfig} or {@link INSTightlyCoupledKalmanInitializerConfig}.
+     *
+     * @return estimated standard deviation norm of accelerometer bias or null
+     * if not available.
+     */
+    @Override
+    public Double getEstimatedBiasStandardDeviationNorm() {
+<span class="fc bfc" id="L266" title="All 2 branches covered.">        return estimatedCovariance != null</span>
+<span class="fc" id="L267">                ? Math.sqrt(getEstimatedBiasFxVariance() + getEstimatedBiasFyVariance() + getEstimatedBiasFzVariance())</span>
+<span class="fc" id="L268">                : null;</span>
+    }
+
+    /**
+     * Gets estimated x coordinate variance of accelerometer bias expressed in (m^2/s^4).
+     *
+     * @return estimated x coordinate variance of accelerometer bias or null if not available.
+     */
+    public Double getEstimatedBiasFxVariance() {
+<span class="fc bfc" id="L277" title="All 2 branches covered.">        return estimatedCovariance != null ? estimatedCovariance.getElementAt(0, 0) : null;</span>
+    }
+
+    /**
+     * Gets estimated y coordinate variance of accelerometer bias expressed in (m^2/s^4).
+     *
+     * @return estimated y coordinate variance of accelerometer bias or null if not available.
+     */
+    public Double getEstimatedBiasFyVariance() {
+<span class="fc bfc" id="L286" title="All 2 branches covered.">        return estimatedCovariance != null ? estimatedCovariance.getElementAt(1, 1) : null;</span>
+    }
+
+    /**
+     * Gets estimated z coordinate variance of accelerometer bias expressed in (m^2/s^4).
+     *
+     * @return estimated z coordinate variance of accelerometer bias or null if not available.
+     */
+    public Double getEstimatedBiasFzVariance() {
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        return estimatedCovariance != null ? estimatedCovariance.getElementAt(2, 2) : null;</span>
+    }
+
+    /**
+     * Gets the array containing x,y,z components of estimated accelerometer biases
+     * expressed in meters per squared second (m/s^2).
+     *
+     * @return array containing x,y,z components of estimated accelerometer biases.
+     */
+    @Override
+    public double[] getEstimatedBiases() {
+<span class="fc bfc" id="L306" title="All 2 branches covered.">        return estimatedBiases != null ? estimatedBiases.clone() : null;</span>
+    }
+
+    /**
+     * Gets estimated accelerometer scale factors and cross-coupling errors.
+     * This is the product of matrix Ta containing cross-coupling errors and Ka
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Ma = [sx    mxy  mxz] = Ta*Ka
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Ka = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Ta = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Ma = [sx    mxy  mxz] = Ta*Ka =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the accelerometer z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Ma matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Ma = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     *
+     * @return estimated accelerometer scale factors and cross-coupling errors, or null
+     * if not available.
+     */
+    @Override
+    public Matrix getEstimatedMa() {
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        return estimatedMa != null ? new Matrix(estimatedMa) : null;</span>
+    }
+
+    /**
+     * Evaluates calibration Mean Square Error (MSE) for the provided threshold factor.
+     *
+     * @param thresholdFactor threshold factor to be used for interval detection
+     *                        and measurement generation to be used for
+     *                        calibration.
+     * @return calibration MSE.
+     * @throws LockedException                                   if the generator is busy.
+     * @throws CalibrationException                              if calibration fails.
+     * @throws NotReadyException                                 if the calibrator is not ready.
+     * @throws IntervalDetectorThresholdFactorOptimizerException interval detection failed.
+     */
+    @Override
+    protected double evaluateForThresholdFactor(final double thresholdFactor) throws LockedException,
+            CalibrationException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException {
+<span class="fc bfc" id="L371" title="All 2 branches covered.">        if (measurements == null) {</span>
+<span class="fc" id="L372">            measurements = new ArrayList&lt;&gt;();</span>
+        } else {
+<span class="fc" id="L374">            measurements.clear();</span>
+        }
+
+<span class="pc bpc" id="L377" title="1 of 2 branches missed.">        if (!generateMeasurements(thresholdFactor)) {</span>
+            // interval detection failed
+<span class="nc" id="L379">            return Double.MAX_VALUE;</span>
+        }
+
+        // check that enough measurements have been obtained
+<span class="fc bfc" id="L383" title="All 2 branches covered.">        if (measurements.size() &lt; calibrator.getMinimumRequiredMeasurements()) {</span>
+<span class="fc" id="L384">            return Double.MAX_VALUE;</span>
+        }
+
+        // set calibrator measurements
+<span class="pc bpc" id="L388" title="1 of 2 branches missed.">        switch (calibrator.getMeasurementType()) {</span>
+            case STANDARD_DEVIATION_BODY_KINEMATICS:
+<span class="fc bfc" id="L390" title="All 2 branches covered.">                if (calibrator.isOrderedMeasurementsRequired()) {</span>
+<span class="fc" id="L391">                    final var orderedCalibrator = (OrderedStandardDeviationBodyKinematicsAccelerometerCalibrator)</span>
+                            calibrator;
+
+<span class="fc" id="L394">                    orderedCalibrator.setMeasurements(measurements);</span>
+
+<span class="fc" id="L396">                } else {</span>
+<span class="fc" id="L397">                    final var unorderedCalibrator = (UnorderedStandardDeviationBodyKinematicsAccelerometerCalibrator)</span>
+                            calibrator;
+
+<span class="fc" id="L400">                    unorderedCalibrator.setMeasurements(measurements);</span>
+                }
+
+<span class="fc bfc" id="L403" title="All 2 branches covered.">                if (calibrator.isQualityScoresRequired()) {</span>
+<span class="fc" id="L404">                    final var qualityScoredCalibrator = (QualityScoredAccelerometerCalibrator) calibrator;</span>
+
+<span class="fc" id="L406">                    final var size = measurements.size();</span>
+<span class="fc" id="L407">                    final var qualityScores = new double[size];</span>
+<span class="fc bfc" id="L408" title="All 2 branches covered.">                    for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L409">                        qualityScores[i] = qualityScoreMapper.map(measurements.get(i));</span>
+                    }
+<span class="fc" id="L411">                    qualityScoredCalibrator.setQualityScores(qualityScores);</span>
+<span class="fc" id="L412">                }</span>
+                break;
+            case FRAME_BODY_KINEMATICS, STANDARD_DEVIATION_FRAME_BODY_KINEMATICS:
+                // Throw exception. Cannot use frames
+            default:
+<span class="nc" id="L417">                throw new IntervalDetectorThresholdFactorOptimizerException();</span>
+        }
+
+<span class="fc" id="L420">        calibrator.calibrate();</span>
+
+<span class="fc" id="L422">        final var mse = calibrator.getEstimatedMse();</span>
+<span class="fc bfc" id="L423" title="All 2 branches covered.">        if (mse &lt; minMse) {</span>
+<span class="fc" id="L424">            keepBestResult(mse, thresholdFactor);</span>
+        }
+<span class="fc" id="L426">        return mse;</span>
+    }
+
+    /**
+     * Initializes accelerometer measurement generator to convert body kinematics
+     * measurements after interval detection into measurements used for
+     * accelerometer calibration.
+     */
+    private void initialize() {
+<span class="fc" id="L435">        final var generatorListener = new AccelerometerMeasurementsGeneratorListener() {</span>
+            @Override
+            public void onInitializationStarted(final AccelerometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L439">            }</span>
+
+            @Override
+            public void onInitializationCompleted(
+                    final AccelerometerMeasurementsGenerator measurementsGenerator,
+                    final double noiseLevel) {
+                // not needed
+<span class="fc" id="L446">            }</span>
+
+            @Override
+            public void onError(
+                    final AccelerometerMeasurementsGenerator measurementsGenerator,
+                    final TriadStaticIntervalDetector.ErrorReason reason) {
+                // not needed
+<span class="nc" id="L453">            }</span>
+
+            @Override
+            public void onStaticIntervalDetected(final AccelerometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L458">            }</span>
+
+            @Override
+            public void onDynamicIntervalDetected(final AccelerometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L463">            }</span>
+
+            @Override
+            public void onStaticIntervalSkipped(final AccelerometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L468">            }</span>
+
+            @Override
+            public void onDynamicIntervalSkipped(final AccelerometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L473">            }</span>
+
+            @Override
+            public void onGeneratedMeasurement(
+                    final AccelerometerMeasurementsGenerator measurementsGenerator,
+                    final StandardDeviationBodyKinematics measurement) {
+<span class="fc" id="L479">                measurements.add(measurement);</span>
+<span class="fc" id="L480">            }</span>
+
+            @Override
+            public void onReset(final AccelerometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L485">            }</span>
+        };
+
+<span class="fc" id="L488">        setMeasurementsGeneratorAdapter(</span>
+                new DefaultMeasurementsGeneratorAdapter&lt;&gt;(new AccelerometerMeasurementsGenerator(generatorListener)));
+<span class="fc" id="L490">    }</span>
+
+    /**
+     * Resets any result kept by a previous optimization, so that a failed
+     * optimization never exposes stale values.
+     */
+    @Override
+    protected void resetResults() {
+<span class="fc" id="L498">        super.resetResults();</span>
+<span class="fc" id="L499">        estimatedCovariance = null;</span>
+<span class="fc" id="L500">        estimatedMa = null;</span>
+<span class="fc" id="L501">        estimatedBiases = null;</span>
+<span class="fc" id="L502">    }</span>
+
+    /**
+     * Keeps the best calibration solution found so far.
+     *
+     * @param mse             Estimated Mean Square Error during calibration.
+     * @param thresholdFactor threshold factor to be kept.
+     */
+    private void keepBestResult(final double mse, final double thresholdFactor) {
+<span class="fc" id="L511">        keepBestThresholdFactor(mse, thresholdFactor);</span>
+
+<span class="fc bfc" id="L513" title="All 2 branches covered.">        if (estimatedCovariance == null) {</span>
+<span class="fc" id="L514">            estimatedCovariance = new Matrix(calibrator.getEstimatedCovariance());</span>
+        } else {
+<span class="fc" id="L516">            estimatedCovariance.copyFrom(calibrator.getEstimatedCovariance());</span>
+        }
+<span class="fc bfc" id="L518" title="All 2 branches covered.">        if (estimatedMa == null) {</span>
+<span class="fc" id="L519">            estimatedMa = new Matrix(calibrator.getEstimatedMa());</span>
+        } else {
+<span class="fc" id="L521">            estimatedMa.copyFrom(calibrator.getEstimatedMa());</span>
+        }
+<span class="pc bpc" id="L523" title="1 of 2 branches missed.">        if (calibrator instanceof UnknownBiasAccelerometerCalibrator unknownBiasAccelerometerCalibrator) {</span>
+<span class="fc" id="L524">            estimatedBiases = unknownBiasAccelerometerCalibrator.getEstimatedBiases();</span>
+<span class="nc bnc" id="L525" title="All 2 branches missed.">        } else if (calibrator instanceof KnownBiasAccelerometerCalibrator knownBiasAccelerometerCalibrator) {</span>
+<span class="nc" id="L526">            estimatedBiases = knownBiasAccelerometerCalibrator.getBias();</span>
+        }
+<span class="fc" id="L528">    }</span>
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>

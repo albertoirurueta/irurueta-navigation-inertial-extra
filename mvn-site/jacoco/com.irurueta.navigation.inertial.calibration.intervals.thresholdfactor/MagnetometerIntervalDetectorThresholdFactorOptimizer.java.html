@@ -1,0 +1,483 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MagnetometerIntervalDetectorThresholdFactorOptimizer.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">com.irurueta:irurueta-navigation-inertial-extra</a> &gt; <a href="index.source.html" class="el_package">com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor</a> &gt; <span class="el_source">MagnetometerIntervalDetectorThresholdFactorOptimizer.java</span></div><h1>MagnetometerIntervalDetectorThresholdFactorOptimizer.java</h1><pre class="source lang-java linenums">/*
+ * Copyright (C) 2021 Alberto Irurueta Carro (alberto@irurueta.com)
+ *
+ * Licensed under the Apache License, Version 2.0 (the &quot;License&quot;);
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *         http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an &quot;AS IS&quot; BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package com.irurueta.navigation.inertial.calibration.intervals.thresholdfactor;
+
+import com.irurueta.algebra.Matrix;
+import com.irurueta.navigation.LockedException;
+import com.irurueta.navigation.NotReadyException;
+import com.irurueta.navigation.inertial.BodyKinematicsAndMagneticFluxDensity;
+import com.irurueta.navigation.inertial.calibration.AccelerometerNoiseRootPsdSource;
+import com.irurueta.navigation.inertial.calibration.CalibrationException;
+import com.irurueta.navigation.inertial.calibration.StandardDeviationBodyMagneticFluxDensity;
+import com.irurueta.navigation.inertial.calibration.generators.MagnetometerMeasurementsGenerator;
+import com.irurueta.navigation.inertial.calibration.generators.MagnetometerMeasurementsGeneratorListener;
+import com.irurueta.navigation.inertial.calibration.intervals.TriadStaticIntervalDetector;
+import com.irurueta.navigation.inertial.calibration.magnetometer.KnownHardIronMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.MagnetometerCalibratorMeasurementType;
+import com.irurueta.navigation.inertial.calibration.magnetometer.MagnetometerNonLinearCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.OrderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.QualityScoredMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.UnknownHardIronMagnetometerCalibrator;
+import com.irurueta.navigation.inertial.calibration.magnetometer.UnorderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Optimizes the threshold factor for interval detection of magnetometer data based
+ * on results of calibration.
+ * Implementations of this class will attempt to find the best threshold factor
+ * between the provided range of values.
+ * Only magnetometer calibrators based on unknown orientation are supported, in other terms,
+ * calibrators must be {@link MagnetometerNonLinearCalibrator} and must support
+ * {@link MagnetometerCalibratorMeasurementType#STANDARD_DEVIATION_BODY_MAGNETIC_FLUX_DENSITY}.
+ * The threshold factor multiplies the noise level estimated from the initial static period to obtain
+ * the threshold used by {@link TriadStaticIntervalDetector}. Since irurueta-navigation-inertial 1.12.1 the
+ * statistic compared against that threshold is the variance norm of the window of samples, in the same way
+ * as imu_tk, whose {@code th_mult} is swept between 2 and 10. Threshold factors tuned for earlier versions,
+ * which used the standard deviation norm statistic, correspond roughly to the square {@code k^2} of the
+ * factor {@code k} used with those versions.
+ */
+public abstract class MagnetometerIntervalDetectorThresholdFactorOptimizer extends
+        IntervalDetectorThresholdFactorOptimizer&lt;BodyKinematicsAndMagneticFluxDensity,
+                MagnetometerIntervalDetectorThresholdFactorOptimizerDataSource&gt; implements
+        AccelerometerNoiseRootPsdSource {
+
+    /**
+     * Magnetometer calibrator.
+     */
+    private MagnetometerNonLinearCalibrator calibrator;
+
+    /**
+     * Generated measurements to be used for magnetometer calibration.
+     */
+    private List&lt;StandardDeviationBodyMagneticFluxDensity&gt; measurements;
+
+    /**
+     * Mapper to convert {@link StandardDeviationBodyMagneticFluxDensity} measurements
+     * into quality scores.
+     */
+<span class="fc" id="L73">    private QualityScoreMapper&lt;StandardDeviationBodyMagneticFluxDensity&gt; qualityScoreMapper =</span>
+            new DefaultMagnetometerQualityScoreMapper();
+
+    /**
+     * Estimated covariance matrix for estimated parameters.
+     */
+    private Matrix estimatedCovariance;
+
+    /**
+     * Estimated magnetometer soft-iron matrix containing scale factors
+     * and cross-coupling errors.
+     * This is the product of matrix Tm containing cross-coupling errors and Km
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Km = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Tm = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the accelerometer z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Mm matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     */
+    private Matrix estimatedMm;
+
+    /**
+     * Estimated magnetometer hard-iron biases for each magnetometer axis
+     * expressed in Teslas (T).
+     */
+    private double[] estimatedHardIron;
+
+    /**
+     * Constructor.
+     */
+<span class="fc" id="L132">    protected MagnetometerIntervalDetectorThresholdFactorOptimizer() {</span>
+<span class="fc" id="L133">        initialize();</span>
+<span class="fc" id="L134">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     */
+    protected MagnetometerIntervalDetectorThresholdFactorOptimizer(
+            final MagnetometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource) {
+<span class="fc" id="L143">        super(dataSource);</span>
+<span class="fc" id="L144">        initialize();</span>
+<span class="fc" id="L145">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param calibrator a magnetometer calibrator to be used to optimize its
+     *                   Mean Square Error (MSE).
+     * @throws IllegalArgumentException if magnetometer calibrator does not use
+     *                                  {@link StandardDeviationBodyMagneticFluxDensity} measurements.
+     */
+<span class="fc" id="L155">    protected MagnetometerIntervalDetectorThresholdFactorOptimizer(final MagnetometerNonLinearCalibrator calibrator) {</span>
+        try {
+<span class="fc" id="L157">            setCalibrator(calibrator);</span>
+<span class="nc" id="L158">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L160">        }</span>
+<span class="fc" id="L161">        initialize();</span>
+<span class="fc" id="L162">    }</span>
+
+    /**
+     * Constructor.
+     *
+     * @param dataSource instance in charge of retrieving data for this optimizer.
+     * @param calibrator a magnetometer calibrator to be used to optimize its
+     *                   Mean Square Error (MSE).
+     * @throws IllegalArgumentException if magnetometer calibrator does not use
+     *                                  {@link StandardDeviationBodyMagneticFluxDensity} measurements.
+     */
+    protected MagnetometerIntervalDetectorThresholdFactorOptimizer(
+            final MagnetometerIntervalDetectorThresholdFactorOptimizerDataSource dataSource,
+            final MagnetometerNonLinearCalibrator calibrator) {
+<span class="fc" id="L176">        super(dataSource);</span>
+        try {
+<span class="fc" id="L178">            setCalibrator(calibrator);</span>
+<span class="nc" id="L179">        } catch (final LockedException ignore) {</span>
+            // never happens
+<span class="fc" id="L181">        }</span>
+<span class="fc" id="L182">        initialize();</span>
+<span class="fc" id="L183">    }</span>
+
+    /**
+     * Gets provided magnetometer calibrator to be used to optimize its Mean Square Error (MSE).
+     *
+     * @return magnetometer calibrator to be used to optimize its MSE.
+     */
+    public MagnetometerNonLinearCalibrator getCalibrator() {
+<span class="fc" id="L191">        return calibrator;</span>
+    }
+
+    /**
+     * Sets a magnetometer calibrator to be used to optimize its Mean Square Error.
+     *
+     * @param calibrator magnetometer calibrator to be used to optimize its MSE.
+     * @throws LockedException          if optimizer is already running.
+     * @throws IllegalArgumentException if magnetometer calibrator does not use
+     *                                  {@link StandardDeviationBodyMagneticFluxDensity} measurements.
+     */
+    public void setCalibrator(final MagnetometerNonLinearCalibrator calibrator) throws LockedException {
+<span class="fc bfc" id="L203" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L204">            throw new LockedException();</span>
+        }
+
+<span class="pc bpc" id="L207" title="1 of 4 branches missed.">        if (calibrator != null &amp;&amp; calibrator.getMeasurementType()</span>
+                != MagnetometerCalibratorMeasurementType.STANDARD_DEVIATION_BODY_MAGNETIC_FLUX_DENSITY) {
+<span class="fc" id="L209">            throw new IllegalArgumentException();</span>
+        }
+
+<span class="fc" id="L212">        this.calibrator = calibrator;</span>
+<span class="fc" id="L213">    }</span>
+
+    /**
+     * Gets mapper to convert {@link StandardDeviationBodyMagneticFluxDensity} measurements into
+     * quality scores.
+     *
+     * @return mapper to convert measurements into quality scores.
+     */
+    public QualityScoreMapper&lt;StandardDeviationBodyMagneticFluxDensity&gt; getQualityScoreMapper() {
+<span class="fc" id="L222">        return qualityScoreMapper;</span>
+    }
+
+    /**
+     * Sets mapper to convert {@link StandardDeviationBodyMagneticFluxDensity} measurements into
+     * quality scores.
+     *
+     * @param qualityScoreMapper mapper to convert measurements into quality scores.
+     * @throws LockedException if optimizer is already running.
+     */
+    public void setQualityScoreMapper(
+            final QualityScoreMapper&lt;StandardDeviationBodyMagneticFluxDensity&gt; qualityScoreMapper)
+            throws LockedException {
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (running) {</span>
+<span class="fc" id="L236">            throw new LockedException();</span>
+        }
+
+<span class="fc" id="L239">        this.qualityScoreMapper = qualityScoreMapper;</span>
+<span class="fc" id="L240">    }</span>
+
+    /**
+     * Indicates whether this optimizer is ready to start optimization.
+     *
+     * @return true if this optimizer is ready, false otherwise.
+     */
+    @Override
+    public boolean isReady() {
+<span class="fc bfc" id="L249" title="All 6 branches covered.">        return super.isReady() &amp;&amp; calibrator != null &amp;&amp; qualityScoreMapper != null;</span>
+    }
+
+    /**
+     * Gets the array containing x,y,z components of estimated magnetometer
+     * hard-iron biases expressed in Teslas (T).
+     *
+     * @return array containing x,y,z components of estimated magnetometer
+     * hard-iron biases.
+     */
+    public double[] getEstimatedHardIron() {
+<span class="fc bfc" id="L260" title="All 2 branches covered.">        return estimatedHardIron != null ? estimatedHardIron.clone() : null;</span>
+    }
+
+    /**
+     * Gets estimated magnetometer soft-iron matrix containing scale factors
+     * and cross-coupling errors.
+     * This is the product of matrix Tm containing cross-coupling errors and Km
+     * containing scaling factors.
+     * So that:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km
+     *          [myx   sy   myz]
+     *          [mzx   mzy  sz ]
+     * &lt;/pre&gt;
+     * Where:
+     * &lt;pre&gt;
+     *     Km = [sx 0   0 ]
+     *          [0  sy  0 ]
+     *          [0  0   sz]
+     * &lt;/pre&gt;
+     * and
+     * &lt;pre&gt;
+     *     Tm = [1          -alphaXy    alphaXz ]
+     *          [alphaYx    1           -alphaYz]
+     *          [-alphaZx   alphaZy     1       ]
+     * &lt;/pre&gt;
+     * Hence:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz] = Tm*Km =  [sx             -sy * alphaXy   sz * alphaXz ]
+     *          [myx   sy   myz]            [sx * alphaYx   sy              -sz * alphaYz]
+     *          [mzx   mzy  sz ]            [-sx * alphaZx  sy * alphaZy    sz           ]
+     * &lt;/pre&gt;
+     * This instance allows any 3x3 matrix. However, typically alphaYx, alphaZx and alphaZy
+     * are considered to be zero if the accelerometer z-axis is assumed to be the same
+     * as the body z-axis. When this is assumed, myx = mzx = mzy = 0 and the Mm matrix
+     * becomes upper diagonal:
+     * &lt;pre&gt;
+     *     Mm = [sx    mxy  mxz]
+     *          [0     sy   myz]
+     *          [0     0    sz ]
+     * &lt;/pre&gt;
+     * Values of this matrix are unit-less.
+     *
+     * @return estimated magnetometer soft-iron scale factors and cross-coupling errors,
+     * or null if not available.
+     */
+    public Matrix getEstimatedMm() {
+<span class="fc bfc" id="L307" title="All 2 branches covered.">        return estimatedMm != null ? new Matrix(estimatedMm) : null;</span>
+    }
+
+    /**
+     * Evaluates calibration Mean Square Error (MSE) for the provided threshold factor.
+     *
+     * @param thresholdFactor threshold factor to be used for interval detection
+     *                        and measurement generation to be used for
+     *                        calibration.
+     * @return calibration MSE.
+     * @throws LockedException                                   if the generator is busy.
+     * @throws CalibrationException                              if calibration fails.
+     * @throws NotReadyException                                 if the calibrator is not ready.
+     * @throws IntervalDetectorThresholdFactorOptimizerException interval detection failed.
+     */
+    @Override
+    protected double evaluateForThresholdFactor(final double thresholdFactor) throws LockedException,
+            CalibrationException, NotReadyException, IntervalDetectorThresholdFactorOptimizerException {
+<span class="fc bfc" id="L325" title="All 2 branches covered.">        if (measurements == null) {</span>
+<span class="fc" id="L326">            measurements = new ArrayList&lt;&gt;();</span>
+        } else {
+<span class="fc" id="L328">            measurements.clear();</span>
+        }
+
+<span class="pc bpc" id="L331" title="1 of 2 branches missed.">        if (!generateMeasurements(thresholdFactor)) {</span>
+            // interval detection failed
+<span class="nc" id="L333">            return Double.MAX_VALUE;</span>
+        }
+
+        // check that enough measurements have been obtained
+<span class="fc bfc" id="L337" title="All 2 branches covered.">        if (measurements.size() &lt; calibrator.getMinimumRequiredMeasurements()) {</span>
+<span class="fc" id="L338">            return Double.MAX_VALUE;</span>
+        }
+
+        // set calibrator measurements
+<span class="pc bpc" id="L342" title="1 of 2 branches missed.">        switch (calibrator.getMeasurementType()) {</span>
+            case STANDARD_DEVIATION_BODY_MAGNETIC_FLUX_DENSITY:
+<span class="fc bfc" id="L344" title="All 2 branches covered.">                if (calibrator.isOrderedMeasurementsRequired()) {</span>
+<span class="fc" id="L345">                    final var cal =</span>
+                            (OrderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator) this.calibrator;
+
+<span class="fc" id="L348">                    cal.setMeasurements(measurements);</span>
+<span class="fc" id="L349">                } else {</span>
+<span class="fc" id="L350">                    final var cal =</span>
+                            (UnorderedStandardDeviationBodyMagneticFluxDensityMagnetometerCalibrator) this.calibrator;
+
+<span class="fc" id="L353">                    cal.setMeasurements(measurements);</span>
+                }
+
+<span class="fc bfc" id="L356" title="All 2 branches covered.">                if (calibrator.isQualityScoresRequired()) {</span>
+<span class="fc" id="L357">                    final var cal = (QualityScoredMagnetometerCalibrator) this.calibrator;</span>
+
+<span class="fc" id="L359">                    final var size = measurements.size();</span>
+<span class="fc" id="L360">                    final var qualityScores = new double[size];</span>
+<span class="fc bfc" id="L361" title="All 2 branches covered.">                    for (var i = 0; i &lt; size; i++) {</span>
+<span class="fc" id="L362">                        qualityScores[i] = qualityScoreMapper.map(measurements.get(i));</span>
+                    }
+<span class="fc" id="L364">                    cal.setQualityScores(qualityScores);</span>
+<span class="fc" id="L365">                }</span>
+                break;
+            case FRAME_BODY_MAGNETIC_FLUX_DENSITY, STANDARD_DEVIATION_FRAME_BODY_MAGNETIC_FLUX_DENSITY:
+                // Throw exception. Cannot use frames
+            default:
+<span class="nc" id="L370">                throw new IntervalDetectorThresholdFactorOptimizerException();</span>
+        }
+
+<span class="fc" id="L373">        calibrator.calibrate();</span>
+
+<span class="fc" id="L375">        final var mse = calibrator.getEstimatedMse();</span>
+<span class="fc bfc" id="L376" title="All 2 branches covered.">        if (mse &lt; minMse) {</span>
+<span class="fc" id="L377">            keepBestResult(mse, thresholdFactor);</span>
+        }
+<span class="fc" id="L379">        return mse;</span>
+    }
+
+    /**
+     * Initializes magnetometer measurement generator to convert
+     * body kinematics and magnetic flux measurements after interval detection into
+     * measurements used for magnetometer calibration.
+     */
+    private void initialize() {
+<span class="fc" id="L388">        final var generatorListener = new MagnetometerMeasurementsGeneratorListener() {</span>
+            @Override
+            public void onInitializationStarted(final MagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L392">            }</span>
+
+            @Override
+            public void onInitializationCompleted(
+                    final MagnetometerMeasurementsGenerator measurementsGenerator, final double noiseLevel) {
+                // not needed
+<span class="fc" id="L398">            }</span>
+
+            @Override
+            public void onError(
+                    final MagnetometerMeasurementsGenerator measurementsGenerator,
+                    final TriadStaticIntervalDetector.ErrorReason reason) {
+                // not needed
+<span class="nc" id="L405">            }</span>
+
+            @Override
+            public void onStaticIntervalDetected(final MagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L410">            }</span>
+
+            @Override
+            public void onDynamicIntervalDetected(final MagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L415">            }</span>
+
+            @Override
+            public void onStaticIntervalSkipped(final MagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L420">            }</span>
+
+            @Override
+            public void onDynamicIntervalSkipped(final MagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="nc" id="L425">            }</span>
+
+            @Override
+            public void onGeneratedMeasurement(
+                    final MagnetometerMeasurementsGenerator measurementsGenerator,
+                    final StandardDeviationBodyMagneticFluxDensity measurement) {
+<span class="fc" id="L431">                measurements.add(measurement);</span>
+<span class="fc" id="L432">            }</span>
+
+            @Override
+            public void onReset(final MagnetometerMeasurementsGenerator measurementsGenerator) {
+                // not needed
+<span class="fc" id="L437">            }</span>
+        };
+
+<span class="fc" id="L440">        setMeasurementsGeneratorAdapter(</span>
+                new DefaultMeasurementsGeneratorAdapter&lt;&gt;(new MagnetometerMeasurementsGenerator(generatorListener)));
+<span class="fc" id="L442">    }</span>
+
+    /**
+     * Resets any result kept by a previous optimization, so that a failed
+     * optimization never exposes stale values.
+     */
+    @Override
+    protected void resetResults() {
+<span class="fc" id="L450">        super.resetResults();</span>
+<span class="fc" id="L451">        estimatedCovariance = null;</span>
+<span class="fc" id="L452">        estimatedMm = null;</span>
+<span class="fc" id="L453">        estimatedHardIron = null;</span>
+<span class="fc" id="L454">    }</span>
+
+    /**
+     * Keeps the best calibration solution found so far.
+     *
+     * @param mse             Estimated Mean Square Error during calibration.
+     * @param thresholdFactor threshold factor to be kept.
+     */
+    private void keepBestResult(final double mse, final double thresholdFactor) {
+<span class="fc" id="L463">        keepBestThresholdFactor(mse, thresholdFactor);</span>
+
+<span class="fc bfc" id="L465" title="All 2 branches covered.">        if (estimatedCovariance == null) {</span>
+<span class="fc" id="L466">            estimatedCovariance = new Matrix(calibrator.getEstimatedCovariance());</span>
+        } else {
+<span class="fc" id="L468">            estimatedCovariance.copyFrom(calibrator.getEstimatedCovariance());</span>
+        }
+<span class="fc bfc" id="L470" title="All 2 branches covered.">        if (estimatedMm == null) {</span>
+<span class="fc" id="L471">            estimatedMm = new Matrix(calibrator.getEstimatedMm());</span>
+        } else {
+<span class="fc" id="L473">            estimatedMm.copyFrom(calibrator.getEstimatedMm());</span>
+        }
+<span class="pc bpc" id="L475" title="1 of 2 branches missed.">        if (calibrator instanceof UnknownHardIronMagnetometerCalibrator unknownHardIronMagnetometerCalibrator) {</span>
+<span class="fc" id="L476">            estimatedHardIron = unknownHardIronMagnetometerCalibrator.getEstimatedHardIron();</span>
+<span class="nc bnc" id="L477" title="All 2 branches missed.">        } else if (calibrator instanceof KnownHardIronMagnetometerCalibrator knownHardIronMagnetometerCalibrator) {</span>
+<span class="nc" id="L478">            estimatedHardIron = knownHardIronMagnetometerCalibrator.getHardIron();</span>
+        }
+<span class="fc" id="L480">    }</span>
+
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.13.202504020838</span></div></body></html>
