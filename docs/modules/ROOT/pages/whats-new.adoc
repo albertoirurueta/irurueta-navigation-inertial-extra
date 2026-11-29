@@ -1,8 +1,14 @@
 = What's New
-:description: Release notes and version history for irurueta-navigation-inertial-extra, including the 1.9.0 optimizer and drift estimator fixes, the 1.8.1 dependency patch update and the 1.8.0 update raising the minimum Java version to 21, with a link to the full CHANGELOG.
+:description: Release notes and version history for irurueta-navigation-inertial-extra, including the 1.9.1 fix for duplicate classes and resources that broke Android builds, the 1.9.0 optimizer and drift estimator fixes, the 1.8.1 dependency patch update and the 1.8.0 update raising the minimum Java version to 21, with a link to the full CHANGELOG.
 :keywords: changelog, release notes, version history, what's new, Java 21, irurueta-navigation-inertial-extra
 
 NOTE: This documentation was generated with the assistance of AI. Please report any inaccuracies.
+
+== 1.9.1 - 2026-11-29
+
+* 🐛 The jar no longer contains `com/irurueta/navigation/inertial/calibration/package-info.class`, which duplicated a class of `irurueta-navigation-inertial` and made Android builds fail on `checkDebugDuplicateClasses`.
+* 🐛 `build-info.properties` is generated next to `BuildInfo` again, so `BuildInfo` reports the current build instead of stale data, and the jar no longer ships a `com/irurueta/navigation/inertial/build-info.properties` that duplicated the one in `irurueta-navigation-inertial`.
+* ♻️ The build now fails if the jar shares any class or resource with one of its compile or runtime dependencies.
 
 == 1.9.0 - 2026-11-28
 
