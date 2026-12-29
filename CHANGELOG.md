@@ -7,6 +7,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `DriftEstimator` and `KalmanDriftEstimator` now apply a new NED orientation to an existing reference frame.
+  This also keeps the bias and drift estimators in sync after `RandomWalkEstimator.setNedC` (#46).
+
 ## [1.9.1] - 2026-11-29
 
 ### Fixed

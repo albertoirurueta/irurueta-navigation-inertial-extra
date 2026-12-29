@@ -15251,6 +15251,22 @@ class RandomWalkEstimatorTest implements RandomWalkEstimatorListener {
     }
 
     @Test
+    void setNedC_whenFrameAlreadySet_updatesBothEstimators() throws InvalidSourceAndDestinationFrameTypeException,
+            LockedException, ReflectiveOperationException {
+        final var estimator = new RandomWalkEstimator(REFERENCE_POSITION, REFERENCE_ORIENTATION);
+        final var newNedC = new CoordinateTransformation(0.0, 0.0, 0.5, FrameType.BODY_FRAME,
+                FrameType.LOCAL_NAVIGATION_FRAME);
+
+        estimator.setNedC(newNedC);
+
+        final var field = RandomWalkEstimator.class.getDeclaredField("driftEstimator");
+        field.setAccessible(true);
+        final var driftEstimator = (DriftEstimator) field.get(estimator);
+        assertTrue(newNedC.equals(estimator.getNedC(), ABSOLUTE_ERROR));
+        assertTrue(estimator.getEcefFrame().equals(driftEstimator.getReferenceFrame(), ABSOLUTE_ERROR));
+    }
+
+    @Test
     void testSetNedPositionAndNedOrientation1() throws InvalidSourceAndDestinationFrameTypeException, LockedException {
         final var estimator = new RandomWalkEstimator();
 

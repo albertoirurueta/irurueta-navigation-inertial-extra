@@ -1246,11 +1246,12 @@ public class DriftEstimator {
         final NEDFrame nedFrame;
         if (referenceFrame == null) {
             nedFrame = new NEDFrame(referenceNedCoordinateTransformation);
-            setReferenceNedFrame(nedFrame);
         } else {
             nedFrame = getReferenceNedFrame();
             nedFrame.setCoordinateTransformation(referenceNedCoordinateTransformation);
         }
+
+        setReferenceNedFrame(nedFrame);
     }
 
     /**

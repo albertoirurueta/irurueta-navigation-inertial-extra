@@ -7756,16 +7756,24 @@ class KalmanDriftEstimatorTest implements DriftEstimatorListener {
         assertEquals(nedC1, nedC2);
         assertEquals(ecefC, estimator.getReferenceEcefCoordinateTransformation());
 
-        // set again
-        estimator.setReferenceNedCoordinateTransformation(nedC);
+        // change the orientation of an existing frame with non-zero position and velocity
+        final var position = new NEDPosition(0.7, 0.04, 100.0);
+        final var velocity = new NEDVelocity(1.0, 2.0, 3.0);
+        estimator.setReferenceNedFrame(new NEDFrame(position, velocity, nedC));
+        final var newNedC = new CoordinateTransformation(0.0, 0.0, 0.5, FrameType.BODY_FRAME,
+                FrameType.LOCAL_NAVIGATION_FRAME);
+        estimator.setReferenceNedCoordinateTransformation(newNedC);
 
         // check
         final var nedC3 = estimator.getReferenceNedCoordinateTransformation();
-        assertTrue(nedC.equals(nedC3, FRAME_ABSOLUTE_ERROR));
+        assertTrue(newNedC.equals(nedC3, FRAME_ABSOLUTE_ERROR));
         final var nedC4 = new CoordinateTransformation(FrameType.BODY_FRAME, FrameType.BODY_FRAME);
         assertTrue(estimator.getReferenceNedCoordinateTransformation(nedC4));
         assertEquals(nedC3, nedC4);
-        assertEquals(ecefC, estimator.getReferenceEcefCoordinateTransformation());
+        final var expectedNedFrame = new NEDFrame(position, velocity, newNedC);
+        final var expectedEcefFrame = NEDtoECEFFrameConverter.convertNEDtoECEFAndReturnNew(expectedNedFrame);
+        assertTrue(expectedNedFrame.equals(estimator.getReferenceNedFrame(), FRAME_ABSOLUTE_ERROR));
+        assertTrue(expectedEcefFrame.equals(estimator.getReferenceFrame(), FRAME_ABSOLUTE_ERROR));
     }
 
     @Test
